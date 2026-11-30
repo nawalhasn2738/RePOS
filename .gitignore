@@ -1,0 +1,24 @@
+﻿# Java compiled output
+reengineered/build/
+reengineered/connection-test/
+*.class
+
+# Local IDE settings
+.vscode/
+
+# Local database backups and credentials
+*.backup
+*.dump
+.env
+.env.*
+!.env.example
+
+# Temporary migration files
+repos-migration-*.sql
+
+# IDE and OS files
+.project
+.classpath
+.settings/
+Thumbs.db
+Desktop.ini
