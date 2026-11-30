@@ -7,7 +7,9 @@ import sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutPolicy.LoyaltyDecision;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -51,19 +53,32 @@ public final class CheckoutService {
         }
 
         List<ProductRecord> products = new ArrayList<ProductRecord>();
+        Map<String, Long> requestedQuantities = new HashMap<String, Long>();
+        Map<String, ProductRecord> productsById = new HashMap<String, ProductRecord>();
 
         for (CheckoutCommand.Line line : command.getLines()) {
-            Optional<ProductRecord> found = data.findProduct(line.getProductId());
+            ProductRecord product = productsById.get(line.getProductId());
 
-            if (found == null || !found.isPresent()) {
-                return PreparedCheckout.failure(
-                        CheckoutResult.Status.NOT_FOUND,
-                        "Product was not found: " + line.getProductId());
+            if (product == null) {
+                Optional<ProductRecord> found = data.findProduct(line.getProductId());
+
+                if (found == null || !found.isPresent()) {
+                    return PreparedCheckout.failure(
+                            CheckoutResult.Status.NOT_FOUND,
+                            "Product was not found: " + line.getProductId());
+                }
+
+                product = found.get();
+                productsById.put(line.getProductId(), product);
             }
 
-            ProductRecord product = found.get();
+            long cumulativeQuantity =
+                    requestedQuantities.containsKey(line.getProductId())
+                    ? requestedQuantities.get(line.getProductId()) : 0L;
+            cumulativeQuantity += line.getQuantity();
+            requestedQuantities.put(line.getProductId(), cumulativeQuantity);
 
-            if (product.getQuantity() < line.getQuantity()) {
+            if (product.getQuantity() < cumulativeQuantity) {
                 return PreparedCheckout.failure(
                         CheckoutResult.Status.INSUFFICIENT_STOCK,
                         "Insufficient stock for product: " + line.getProductId());
@@ -89,6 +104,14 @@ public final class CheckoutService {
         if (loyalty == null) {
             return PreparedCheckout.failure(
                     CheckoutResult.Status.INVALID_INPUT, "Loyalty decision could not be calculated.");
+        }
+
+        java.math.BigDecimal coveredAmount =
+                command.getPaymentAmount().add(loyalty.getRedeemedValue());
+
+        if (coveredAmount.compareTo(amounts.getTotalAmount()) < 0) {
+            return PreparedCheckout.failure(
+                    CheckoutResult.Status.INVALID_INPUT, "Insufficient payment amount.");
         }
 
         return PreparedCheckout.ready(command, immutableProducts, amounts, loyalty);
