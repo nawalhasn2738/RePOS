@@ -43,6 +43,7 @@ public final class RefactoringTests {
         });
         if (failure[0] != null) throw new AssertionError("Refactoring test failure", failure[0]);
         checkoutCommand();
+        checkoutService();
         System.out.println("RESULT: " + passed + " tests passed; 0 failed");
     }
 
@@ -104,6 +105,117 @@ public final class RefactoringTests {
                     java.util.Arrays.asList(new sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutCommand.Line("P01", 1)),
                     null, 0, new java.math.BigDecimal("-1")));
         });
+    }
+
+
+    private static void checkoutService() throws Exception {
+        run("Checkout service rejects missing product", () -> {
+            sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutService service =
+                new sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutService(
+                    new sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutService.CheckoutData() {
+                        public java.util.Optional<sg.edu.nus.iss.se24_2ft.unit1.ca.persistence.repository.ProductRepository.ProductRecord>
+                                findProduct(String id) {
+                            return java.util.Optional.empty();
+                        }
+                        public java.util.Optional<sg.edu.nus.iss.se24_2ft.unit1.ca.persistence.repository.MemberRepository.MemberRecord>
+                                findMember(String id) {
+                            return java.util.Optional.empty();
+                        }
+                    },
+                    new TestCheckoutPolicy());
+
+            sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutService.PreparedCheckout result =
+                service.prepare(publicCheckout(1));
+
+            yes(!result.isReady());
+            equal(sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutResult.Status.NOT_FOUND,
+                    result.getFailure().getStatus());
+        });
+
+        run("Checkout service rejects insufficient stock", () -> {
+            sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutService service =
+                new sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutService(
+                    new sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutService.CheckoutData() {
+                        public java.util.Optional<sg.edu.nus.iss.se24_2ft.unit1.ca.persistence.repository.ProductRepository.ProductRecord>
+                                findProduct(String id) {
+                            return java.util.Optional.of(testProduct(1));
+                        }
+                        public java.util.Optional<sg.edu.nus.iss.se24_2ft.unit1.ca.persistence.repository.MemberRepository.MemberRecord>
+                                findMember(String id) {
+                            return java.util.Optional.empty();
+                        }
+                    },
+                    new TestCheckoutPolicy());
+
+            sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutService.PreparedCheckout result =
+                service.prepare(publicCheckout(2));
+
+            yes(!result.isReady());
+            equal(sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutResult.Status.INSUFFICIENT_STOCK,
+                    result.getFailure().getStatus());
+        });
+
+        run("Checkout service prepares valid public checkout", () -> {
+            sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutService service =
+                new sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutService(
+                    new sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutService.CheckoutData() {
+                        public java.util.Optional<sg.edu.nus.iss.se24_2ft.unit1.ca.persistence.repository.ProductRepository.ProductRecord>
+                                findProduct(String id) {
+                            return java.util.Optional.of(testProduct(5));
+                        }
+                        public java.util.Optional<sg.edu.nus.iss.se24_2ft.unit1.ca.persistence.repository.MemberRepository.MemberRecord>
+                                findMember(String id) {
+                            return java.util.Optional.empty();
+                        }
+                    },
+                    new TestCheckoutPolicy());
+
+            sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutService.PreparedCheckout result =
+                service.prepare(publicCheckout(2));
+
+            yes(result.isReady());
+            equal(1, result.getProducts().size());
+            equal(2, result.getCommand().getLines().get(0).getQuantity());
+        });
+    }
+
+    private static sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutCommand publicCheckout(int quantity) {
+        return new sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutCommand(
+            java.util.UUID.randomUUID(),
+            sg.edu.nus.iss.se24_2ft.unit1.ca.persistence.repository.TransactionRepository.CustomerType.PUBLIC,
+            null,
+            java.util.Arrays.asList(
+                new sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutCommand.Line("P01", quantity)),
+            null, 0, java.math.BigDecimal.ZERO);
+    }
+
+    private static sg.edu.nus.iss.se24_2ft.unit1.ca.persistence.repository.ProductRepository.ProductRecord
+            testProduct(int quantity) {
+        return new sg.edu.nus.iss.se24_2ft.unit1.ca.persistence.repository.ProductRepository.ProductRecord(
+            "P01", "C01", "Test Product", "Test", quantity,
+            new java.math.BigDecimal("10.00"), "BAR01", 1, 5, 0L);
+    }
+
+    private static final class TestCheckoutPolicy
+            implements sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutPolicy {
+        public sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutPolicy.CheckoutAmounts
+                calculateAmounts(
+                    java.util.List<sg.edu.nus.iss.se24_2ft.unit1.ca.persistence.repository.ProductRepository.ProductRecord> products,
+                    sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutCommand command,
+                    sg.edu.nus.iss.se24_2ft.unit1.ca.persistence.repository.MemberRepository.MemberRecord member) {
+            return new sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutPolicy.CheckoutAmounts(
+                new java.math.BigDecimal("20.00"), java.math.BigDecimal.ZERO,
+                java.math.BigDecimal.ZERO, new java.math.BigDecimal("20.00"));
+        }
+
+        public sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutPolicy.LoyaltyDecision
+                calculateLoyalty(
+                    sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutCommand command,
+                    sg.edu.nus.iss.se24_2ft.unit1.ca.persistence.repository.MemberRepository.MemberRecord member,
+                    java.math.BigDecimal totalAmount) {
+            return new sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutPolicy.LoyaltyDecision(
+                0, java.math.BigDecimal.ZERO, 0, false);
+        }
     }
 
     private static void inventory() throws Exception {
