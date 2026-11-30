@@ -42,7 +42,68 @@ public final class RefactoringTests {
             catch (Throwable error) { failure[0] = error; }
         });
         if (failure[0] != null) throw new AssertionError("Refactoring test failure", failure[0]);
+        checkoutCommand();
         System.out.println("RESULT: " + passed + " tests passed; 0 failed");
+    }
+
+
+    private static void checkoutCommand() throws Exception {
+        run("Checkout command accepts valid member intent", () -> {
+            sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutCommand c =
+                new sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutCommand(
+                    java.util.UUID.randomUUID(),
+                    sg.edu.nus.iss.se24_2ft.unit1.ca.persistence.repository.TransactionRepository.CustomerType.MEMBER,
+                    " M01 ",
+                    java.util.Arrays.asList(new sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutCommand.Line("P01", 2)),
+                    null, 0, new java.math.BigDecimal("100.00"));
+            equal("M01", c.getMemberId());
+            equal(2, c.getLines().get(0).getQuantity());
+        });
+        run("Checkout command rejects member ID for public customer", () -> {
+            rejects(IllegalArgumentException.class, () ->
+                new sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutCommand(
+                    java.util.UUID.randomUUID(),
+                    sg.edu.nus.iss.se24_2ft.unit1.ca.persistence.repository.TransactionRepository.CustomerType.PUBLIC,
+                    "M01",
+                    java.util.Arrays.asList(new sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutCommand.Line("P01", 1)),
+                    null, 0, java.math.BigDecimal.ZERO));
+        });
+        run("Checkout command rejects loyalty redemption for public customer", () -> {
+            rejects(IllegalArgumentException.class, () ->
+                new sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutCommand(
+                    java.util.UUID.randomUUID(),
+                    sg.edu.nus.iss.se24_2ft.unit1.ca.persistence.repository.TransactionRepository.CustomerType.PUBLIC,
+                    null,
+                    java.util.Arrays.asList(new sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutCommand.Line("P01", 1)),
+                    null, 1, java.math.BigDecimal.ZERO));
+        });
+        run("Checkout command rejects empty lines", () -> {
+            rejects(IllegalArgumentException.class, () ->
+                new sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutCommand(
+                    java.util.UUID.randomUUID(),
+                    sg.edu.nus.iss.se24_2ft.unit1.ca.persistence.repository.TransactionRepository.CustomerType.PUBLIC,
+                    null, java.util.Collections.emptyList(), null, 0, java.math.BigDecimal.ZERO));
+        });
+        run("Checkout line rejects non-positive quantity", () -> {
+            rejects(IllegalArgumentException.class, () ->
+                new sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutCommand.Line("P01", 0));
+        });
+        run("Checkout command rejects negative points and payment", () -> {
+            rejects(IllegalArgumentException.class, () ->
+                new sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutCommand(
+                    java.util.UUID.randomUUID(),
+                    sg.edu.nus.iss.se24_2ft.unit1.ca.persistence.repository.TransactionRepository.CustomerType.PUBLIC,
+                    null,
+                    java.util.Arrays.asList(new sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutCommand.Line("P01", 1)),
+                    null, -1, java.math.BigDecimal.ZERO));
+            rejects(IllegalArgumentException.class, () ->
+                new sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutCommand(
+                    java.util.UUID.randomUUID(),
+                    sg.edu.nus.iss.se24_2ft.unit1.ca.persistence.repository.TransactionRepository.CustomerType.PUBLIC,
+                    null,
+                    java.util.Arrays.asList(new sg.edu.nus.iss.se24_2ft.unit1.ca.service.CheckoutCommand.Line("P01", 1)),
+                    null, 0, new java.math.BigDecimal("-1")));
+        });
     }
 
     private static void inventory() throws Exception {
