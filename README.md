@@ -1,4 +1,4 @@
-# RePOS ? Legacy POS Reengineering
+# RePOS - Legacy POS Reengineering
 
 RePOS is Nawal, Iman and Hamna's Software Reengineering semester project. It modernizes the Java Swing **University Souvenir Store Application**, retaining the original source for comparison.
 
@@ -8,22 +8,33 @@ RePOS is Nawal, Iman and Hamna's Software Reengineering semester project. It mod
 
 ## Current status and evidence boundary
 
-This README describes the **local working tree**, including uncommitted assistant-assisted integration changes. Committed `main` is `296ef61`; both teammate PRs are merged, but later local work is not published by this session. Do not assume GitHub contains these local changes.
+**Current position (2 December 2026): the integrated implementation and submission artifacts are published on GitHub `main` in commit [`290be00`](https://github.com/nawalhasn2738/RePOS/commit/290be00ac1e907be2dc6da3592a6ee5283f51015).** Both teammate branches are merged. The final technical report and actual ten-slide presentation have been assembled.
+
+The project is at the final verification and submission-review stage. Broad feature development has stopped. **Live PostgreSQL acceptance, individual contribution/refactoring acceptance and signatures, and native Word/PowerPoint visual review remain outstanding.** Passing controlled tests is not a substitute for those checks.
 
 | Required phase | Actual evidence and remaining work |
 |---|---|
-| 1. Inventory analysis | Asset/dependency classification, findings and risk register in `docs/inventory/`; foundation commit `d13f8c1`. |
-| 2. Document restructuring | Legacy guides and documentation navigation; `3875c48`, updated locally for current implementation. |
-| 3. Reverse engineering | Legacy architecture, workflows, business rules and data reconstruction; `52a705e`. Findings are source-derived, not a full runtime equivalence proof. |
-| 4. Code restructuring | Presentation extractions `460f737`; business contracts/preparation `8a08bf8`, `7d22049`, `9a3f967`; persistence boundaries `91acb21`. Later service/UI integration is local. See individual evidence below. |
-| 5. Data restructuring | PostgreSQL V1?V4, seven repository families and importer exist. Local importer adds CLI, reconciliation, allocation seeding and opening movements. Real migration/import reconciliation remains unverified. |
-| 6. Forward engineering | Default database composition, atomic checkout, staff login/provisioning and service-bound Swing workflows are implemented locally. Live PostgreSQL and full desktop demonstration remain unverified. |
+| 1. Inventory analysis | **Complete:** 90 legacy files reconciled with 90 unique inventory entries; classifications, dependencies and risks documented. Foundation: `d13f8c1`. |
+| 2. Document restructuring | **Complete repository documentation:** legacy/current guides, linked evidence, setup and architecture comparisons. Foundation: `3875c48`; final report now assembled. |
+| 3. Reverse engineering | **Complete static analysis:** legacy architecture, workflows, business rules and data reconstruction; `52a705e`. Full runtime equivalence remains unverified. |
+| 4. Code restructuring | **Partial acceptance:** presentation, business and persistence boundaries plus service/UI integration are implemented and regression-tested. Three accepted major personal refactorings per member still require human review. |
+| 5. Data restructuring | **Partial acceptance:** PostgreSQL V1-V4, seven repository families, import CLI, reconciliation, allocation seeding and opening movements are implemented. Real migration/import verification remains outstanding. |
+| 6. Forward engineering | **Partial acceptance:** default PostgreSQL startup, atomic checkout, staff authentication/provisioning and service-bound Swing workflows are implemented. Live PostgreSQL and full desktop demonstration remain unverified. |
 
-**Not a claim of completed final evaluation:** database rehearsal, full GUI acceptance, complete legacy equivalence, final signed contribution table and submitted slides still require team verification/completion.
+## Submission artifacts
+
+| Deliverable | Location / current status |
+|---|---|
+| Final technical report | [RePOS-final-technical-report.docx](docs/submission/RePOS-final-technical-report.docx) - all six phases, architecture, migration, rules, refactorings, testing, risks and unsigned contribution table. |
+| Actual presentation | [RePOS-evaluation-presentation.pptx](docs/submission/RePOS-evaluation-presentation.pptx) - ten editable slides with speaker notes timed to ten minutes. |
+| Verification and delivery handover | [verification-and-delivery.md](docs/submission/verification-and-delivery.md) - exact manual database checks, safe failure/retry recipes and review requirements. |
+| Reviewed change manifest | [git-delivery-manifest.csv](docs/submission/git-delivery-manifest.csv) - the original 41 pre-delivery changes, classified and hashed. |
+
+The artifacts were prepared before publication of `290be00`, so statements inside those dated audit snapshots about uncommitted work or pending delivery describe that earlier checkpoint. The implementation and artifacts are now committed and published; **database verification and human approvals have not thereby become complete**. The report/deck passed structural checks and slide-preview inspection, but native Office rendering was unavailable. Review pagination and native slide appearance in Word/PowerPoint before submission. Assembly does not mean university submission has occurred.
 
 ## Architecture and workflows
 
-Normal mode follows `StoreApplication ? StoreContext.database ? StoreFeatures / DatabaseStoreBinding ? StoreService / PostgresStoreService ? repository interfaces + UnitOfWork ? JDBC repositories ? PostgreSQL`. `CheckoutService.prepare` and `StoreCheckoutPolicy` supply validation/calculation. Legacy file managers are selected only with explicit `--legacy`.
+Normal mode follows `StoreApplication -> StoreContext.database -> StoreFeatures / DatabaseStoreBinding -> StoreService / PostgresStoreService -> repository interfaces + UnitOfWork -> JDBC repositories -> PostgreSQL`. `CheckoutService.prepare` and `StoreCheckoutPolicy` supply validation/calculation. Legacy file managers are selected only with explicit `--legacy`.
 
 The [architecture reconstruction and comparison](docs/reverse-engineering/architecture-reconstruction.md) and [current team/integration guide](docs/handover/team-integration-guide.md) explain the layers, dependencies and limitations. Java/Swing were retained to reuse the original UI; JDBC repository boundaries make persistence explicit; PostgreSQL provides relational constraints and database transactions. This is a modular modernization, not a claim that all legacy model classes are Swing-independent.
 
@@ -61,7 +72,7 @@ Provisioning requires an interactive terminal and prompts for a new password. Ap
 
 ## Verification and limitations
 
-Last recorded execution: **79 Java files compiled with `--release 8`; 88 tests passed, zero failed** (36 original focused tests, 25 composition/binding tests, 27 workflow tests). The documentation-only pass reruns this command once at completion; report its actual output separately if it differs.
+Latest verified test execution (2 December 2026): **79 Java files compiled with `--release 8`; 88 tests passed, zero failed** (36 original focused tests, 25 composition/binding tests, 27 workflow tests). This is recorded execution evidence, not a claim that every application or database workflow is verified.
 
 The suites use synthetic files, real headless Swing callbacks, the actual service/policy and UnitOfWork, and controlled JDBC/repository doubles. They cover calculations, validation, duplicate lines, forced rollback, receipt replay/conflicting commands, import reconciliation and calendar-date reporting. **No live PostgreSQL integration test has passed or been claimed.** Test-double rollback does not establish PostgreSQL SQL, locking, migration repeatability or durability.
 
@@ -73,9 +84,16 @@ All three database variables were unset in the latest environment check. Live pr
 |---|---|---|
 | Nawal | Presentation layer | `460f737`: inventory model/listener extraction, startup composition, report binding; earlier inventory/legacy/reverse-engineering documentation commits. |
 | Iman | Business logic layer | `8a08bf8`, `7d22049`, `9a3f967`: command/result and policy contracts, checkout preparation, payment/aggregate-stock validation and tests. |
-| Hamna | Data persistence layer | `91acb21`: repository contracts/JDBC adapters, UnitOfWork, V1?V4, importer foundation, connection configuration and migration runner. |
+| Hamna | Data persistence layer | `91acb21`: repository contracts/JDBC adapters, UnitOfWork, V1-V4, importer foundation, connection configuration and migration runner. |
 
-Local production policy, default database wiring, secure login integration, atomic checkout orchestration and subsequent fixes are **uncommitted assistant-assisted work**, not proof of individual student authorship. Responsibilities are not signatures or evidence of personal implementation. See [three restructuring entries per member, exact classes and limits](docs/refactoring/refactoring-evidence.md), and [contribution/sign-off requirements and presentation outline](docs/handover/team-integration-guide.md). Each member must understand and explain their actual contribution; no signature has been fabricated.
+Production policy, default database wiring, secure login integration, atomic checkout orchestration and subsequent fixes were developed with assistant support and are included in `290be00`. Their presence in that combined integration commit is **not proof that an individual student personally implemented each change**. Responsibilities are not signatures or evidence of personal implementation. See [three restructuring entries per member, exact classes and limits](docs/refactoring/refactoring-evidence.md), and [contribution/sign-off requirements and presentation outline](docs/handover/team-integration-guide.md). Each member must understand and explain their actual contribution; no signature has been fabricated.
+
+## Remaining submission gates
+
+1. Configure a disposable PostgreSQL rehearsal database; verify migrations/import twice, staff login, successful sales, failure rollback, identical-command retry, stock/loyalty consistency and persistence after restart.
+2. Confirm each member's actual contribution and the instructor's acceptance of three substantial major refactorings; complete the blank signature/date fields honestly.
+3. Review the report and deck in native Office applications and rehearse the ten-minute presentation. Until a real database rehearsal passes, demonstrate the source and controlled tests rather than claiming a live PostgreSQL demonstration.
+4. Complete the team's final submission and repository-access checks. Do not add unrelated features; fix only specific defects found during verification.
 
 ## Documentation map
 
