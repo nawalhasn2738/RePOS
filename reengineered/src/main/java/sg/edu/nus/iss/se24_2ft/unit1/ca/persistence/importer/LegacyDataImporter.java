@@ -40,8 +40,7 @@ import java.util.LinkedHashSet;
 import java.util.UUID;
 
 /**
- * Imports the non-transactional legacy master data.
- * Transaction and vendor imports are added in the next implementation step.
+ * Imports legacy master data and history atomically, with reconciliation.
  */
 public final class LegacyDataImporter {
     private final UnitOfWork unitOfWork;
@@ -92,14 +91,23 @@ public final class LegacyDataImporter {
         final byte[] fingerprint = fingerprint(directory);
         final UUID commandId = UUID.nameUUIDFromBytes(fingerprint);
         final ImportReport report = new ImportReport();
+        report.commandId = commandId.toString();
+        report.scan(directory);
+        final boolean[] executed = {false};
 
         CommandEnvelope command = new CommandEnvelope(
                 commandId, "LEGACY_MASTER_DATA_IMPORT", fingerprint);
 
-        UnitOfWork.CommittedReceipt receipt = unitOfWork.write(command,
+        UnitOfWork.CommittedReceipt receipt;
+        try {
+        receipt = unitOfWork.write(command,
                 new UnitOfWork.WriteWork() {
                     @Override
                     public MutationReceipt execute(WriteSession session) throws Exception {
+                        try (java.sql.PreparedStatement lock = session.getConnection().prepareStatement("SELECT pg_advisory_xact_lock(726391, 999)")) {
+                            lock.execute();
+                        }
+                        executed[0] = true;
                         importCategories(session, directory, report);
                         importProducts(session, directory, report);
                         importMembers(session, directory, report);
@@ -116,25 +124,36 @@ public final class LegacyDataImporter {
                                     + "passwords. Provision secure credentials separately.");
                         }
 
+                        if (!java.util.Arrays.equals(fingerprint, fingerprint(directory)))
+                            report.issue("Input", 0, "Source files changed during import");
+                        if (!report.issues.isEmpty()) throw new ImportFailure(report.toJson());
                         return new MutationReceipt(report.toJson());
                     }
                 });
+        } catch (UnitOfWork.OutcomeUnknownException uncertain) {
+            throw uncertain;
+        } catch (UnitOfWork.PersistenceException failure) {
+            for (Throwable cause = failure; cause != null; cause = cause.getCause())
+                if (cause instanceof ImportFailure) throw (ImportFailure) cause;
+            report.issue("Database", 0, "Import aborted; no batch changes committed. Check schema, constraints and connectivity.");
+            throw new ImportFailure(report.toJson());
+        }
 
-        return receipt.getJson();
+        return receipt.getJson().replaceFirst("\\{", "{\"replayed\":" + !executed[0] + ",");
     }
 
     private void importCategories(
             WriteSession session, Path directory, ImportReport report) throws Exception {
         Path file = directory.resolve("Category.dat");
         if (!Files.exists(file)) {
-            report.warning("Category.dat not found.");
+            report.issue("Input", 0, "Category.dat not found.");
             return;
         }
 
         List<String> rows = Files.readAllLines(file, StandardCharsets.UTF_8);
         for (int i = 0; i < rows.size(); i++) {
-            String row = rows.get(i).trim();
-            if (row.isEmpty()) continue;
+            String row = rows.get(i);
+            if (row.trim().isEmpty()) continue;
 
             try {
                 String[] fields = row.split(",", -1);
@@ -143,13 +162,15 @@ public final class LegacyDataImporter {
                 String name = required(fields[1], "category name");
 
                 if (categories.findById(session, id).isPresent()) {
-                    report.skipped("Category.dat", i + 1, "Category already exists: " + id);
+                    if (!categories.findById(session, id).get().getName().equals(name))
+                        report.issue("Category.dat", i + 1, "Conflicting category: " + id);
+                    else report.skipped("Category.dat", i + 1, "Identical category: " + id);
                     continue;
                 }
 
                 categories.insert(session, new NewCategory(id, name));
                 report.categoryImported++;
-            } catch (IllegalArgumentException ex) {
+            } catch (IllegalArgumentException | java.time.DateTimeException ex) {
                 report.issue("Category.dat", i + 1, ex.getMessage());
             }
         }
@@ -159,14 +180,14 @@ public final class LegacyDataImporter {
             WriteSession session, Path directory, ImportReport report) throws Exception {
         Path file = directory.resolve("Products.dat");
         if (!Files.exists(file)) {
-            report.warning("Products.dat not found.");
+            report.issue("Input", 0, "Products.dat not found.");
             return;
         }
 
         List<String> rows = Files.readAllLines(file, StandardCharsets.UTF_8);
         for (int i = 0; i < rows.size(); i++) {
-            String row = rows.get(i).trim();
-            if (row.isEmpty()) continue;
+            String row = rows.get(i);
+            if (row.trim().isEmpty()) continue;
 
             try {
                 String[] f = row.split(",", -1);
@@ -187,17 +208,22 @@ public final class LegacyDataImporter {
                 int orderQuantity = integer(f[7], "order quantity");
 
                 if (!categories.findById(session, categoryId).isPresent()) {
-                    report.skipped("Products.dat", i + 1,
+                    report.issue("Products.dat", i + 1,
                             "Category does not exist: " + categoryId);
                     continue;
                 }
                 if (products.findById(session, id).isPresent()) {
-                    report.skipped("Products.dat", i + 1,
-                            "Product ID already exists: " + id);
+                    ProductRepository.ProductRecord old = products.findById(session, id).get();
+                    if (!old.getCategoryId().equals(categoryId) || !old.getName().equals(name)
+                            || !java.util.Objects.equals(old.getDescription(), description) || old.getQuantity() != quantity
+                            || old.getPrice().compareTo(price) != 0 || !old.getBarcode().equals(barcode)
+                            || old.getThreshold() != threshold || old.getOrderQuantity() != orderQuantity)
+                        report.issue("Products.dat", i + 1, "Conflicting product: " + id);
+                    else { seedSequence(session, categoryId, id); report.skipped("Products.dat", i + 1, "Identical product: " + id); }
                     continue;
                 }
                 if (products.findByBarcode(session, barcode).isPresent()) {
-                    report.skipped("Products.dat", i + 1,
+                    report.issue("Products.dat", i + 1,
                             "Barcode already exists: " + barcode);
                     continue;
                 }
@@ -205,8 +231,9 @@ public final class LegacyDataImporter {
                 products.insert(session, new NewProduct(
                         id, categoryId, name, description, quantity,
                         price, barcode, threshold, orderQuantity));
+                seedSequence(session, categoryId, id);
                 report.productImported++;
-            } catch (IllegalArgumentException ex) {
+            } catch (IllegalArgumentException | java.time.DateTimeException ex) {
                 report.issue("Products.dat", i + 1, ex.getMessage());
             }
         }
@@ -216,14 +243,14 @@ public final class LegacyDataImporter {
             WriteSession session, Path directory, ImportReport report) throws Exception {
         Path file = directory.resolve("Members.dat");
         if (!Files.exists(file)) {
-            report.warning("Members.dat not found.");
+            report.issue("Input", 0, "Members.dat not found.");
             return;
         }
 
         List<String> rows = Files.readAllLines(file, StandardCharsets.UTF_8);
         for (int i = 0; i < rows.size(); i++) {
-            String row = rows.get(i).trim();
-            if (row.isEmpty()) continue;
+            String row = rows.get(i);
+            if (row.trim().isEmpty()) continue;
 
             try {
                 String[] f = row.split(",", -1);
@@ -232,17 +259,23 @@ public final class LegacyDataImporter {
                 String name = required(f[0], "member name");
                 String id = required(f[1], "member ID");
                 int legacyBalance = integer(f[2], "loyalty balance");
-                Integer balance = legacyBalance < 0 ? null : Integer.valueOf(legacyBalance);
+                if (legacyBalance < -1) throw new IllegalArgumentException("Unrecognized negative loyalty balance");
+                Integer balance = legacyBalance == -1 ? null : Integer.valueOf(legacyBalance);
 
                 if (members.findById(session, id).isPresent()) {
-                    report.skipped("Members.dat", i + 1, "Member already exists: " + id);
+                    MemberRepository.MemberRecord old = members.findById(session, id).get();
+                    if (!old.getName().equals(name) || !java.util.Objects.equals(old.getLoyaltyBalance(), balance)
+                            || old.getFirstPurchaseEligible() != null)
+                        report.issue("Members.dat", i + 1, "Conflicting member: " + id);
+                    else { opening(session, id, balance, i + 1); report.skipped("Members.dat", i + 1, "Identical member: " + id); }
                     continue;
                 }
 
                 // Legacy data does not establish first-purchase eligibility.
                 members.insert(session, new NewMember(id, name, balance, (Boolean) null));
+                opening(session, id, balance, i + 1);
                 report.memberImported++;
-            } catch (IllegalArgumentException ex) {
+            } catch (IllegalArgumentException | java.time.DateTimeException ex) {
                 report.issue("Members.dat", i + 1, ex.getMessage());
             }
         }
@@ -252,38 +285,45 @@ public final class LegacyDataImporter {
             WriteSession session, Path directory, ImportReport report) throws Exception {
         Path file = directory.resolve("Discounts.dat");
         if (!Files.exists(file)) {
-            report.warning("Discounts.dat not found.");
+            report.issue("Input", 0, "Discounts.dat not found.");
             return;
         }
 
         List<String> rows = Files.readAllLines(file, StandardCharsets.UTF_8);
         for (int i = 0; i < rows.size(); i++) {
-            String row = rows.get(i).trim();
-            if (row.isEmpty()) continue;
+            String row = rows.get(i);
+            if (row.trim().isEmpty()) continue;
 
             try {
                 String[] f = row.split(",", -1);
                 requireFields(f, 6);
 
                 String code = required(f[0], "discount code");
+                if (!code.equals(code.toUpperCase(java.util.Locale.ROOT)))
+                    throw new IllegalArgumentException("Discount code would be normalized; review source: " + code);
                 String description = required(f[1], "discount description");
                 LocalDate startDate = "ALWAYS".equalsIgnoreCase(f[2].trim())
                         ? null : LocalDate.parse(required(f[2], "start date"));
                 Integer periodDays = "ALWAYS".equalsIgnoreCase(f[3].trim())
                         ? null : Integer.valueOf(integer(f[3], "period days"));
                 BigDecimal percent = decimal(f[4], "discount percentage");
-                boolean memberOnly = "M".equalsIgnoreCase(f[5].trim());
+                if (!f[5].equals("M") && !f[5].equals("A")) throw new IllegalArgumentException("Unknown discount audience");
+                boolean memberOnly = "M".equals(f[5]);
 
                 if (discounts.findByCode(session, code).isPresent()) {
-                    report.skipped("Discounts.dat", i + 1,
-                            "Discount already exists: " + code);
+                    DiscountRepository.DiscountRecord old = discounts.findByCode(session, code).get();
+                    if (!old.getDescription().equals(description) || !java.util.Objects.equals(old.getStartDate(), startDate)
+                            || !java.util.Objects.equals(old.getPeriodDays(), periodDays)
+                            || old.getPercent().compareTo(percent) != 0 || old.isMemberOnly() != memberOnly)
+                        report.issue("Discounts.dat", i + 1, "Conflicting discount: " + code);
+                    else report.skipped("Discounts.dat", i + 1, "Identical discount: " + code);
                     continue;
                 }
 
                 discounts.insert(session, new NewDiscount(
                         code, description, startDate, periodDays, percent, memberOnly));
                 report.discountImported++;
-            } catch (IllegalArgumentException ex) {
+            } catch (IllegalArgumentException | java.time.DateTimeException ex) {
                 report.issue("Discounts.dat", i + 1, ex.getMessage());
             }
         }
@@ -311,8 +351,8 @@ public final class LegacyDataImporter {
 
             List<String> rows = Files.readAllLines(path, StandardCharsets.UTF_8);
             for (int i = 0; i < rows.size(); i++) {
-                String row = rows.get(i).trim();
-                if (row.isEmpty()) continue;
+                String row = rows.get(i);
+                if (row.trim().isEmpty()) continue;
 
                 try {
                     String[] f = row.split(",", 2);
@@ -321,7 +361,7 @@ public final class LegacyDataImporter {
                     String description = required(f[1], "vendor description");
 
                     if (!categories.findById(session, categoryId).isPresent()) {
-                        report.skipped(filename, i + 1,
+                        report.issue(filename, i + 1,
                                 "Category does not exist: " + categoryId);
                         continue;
                     }
@@ -337,7 +377,7 @@ public final class LegacyDataImporter {
                         previous = new VendorDraft(name, description);
                         source.put(name, previous);
                     }
-                    previous.categoryIds.add(categoryId);
+                    if (!previous.categoryIds.add(categoryId)) report.skipped(filename, i + 1, "Identical vendor/category row");
                 } catch (IllegalArgumentException ex) {
                     report.issue(filename, i + 1, ex.getMessage());
                 }
@@ -370,7 +410,12 @@ public final class LegacyDataImporter {
             }
 
             for (String categoryId : draft.categoryIds) {
-                vendors.linkToCategory(session, vendorId, categoryId);
+                if (record != null && record.getCategoryIds().contains(categoryId))
+                    report.skipped("Vendor import", 0, "Identical vendor/category association: " + draft.name + "/" + categoryId);
+                else {
+                    vendors.linkToCategory(session, vendorId, categoryId);
+                    report.vendorLinksImported++;
+                }
                 report.vendorLinksProcessed++;
             }
         }
@@ -380,7 +425,7 @@ public final class LegacyDataImporter {
             WriteSession session, Path directory, ImportReport report) throws Exception {
         Path file = directory.resolve("Transactions.dat");
         if (!Files.exists(file)) {
-            report.warning("Transactions.dat not found.");
+            report.issue("Input", 0, "Transactions.dat not found.");
             return;
         }
 
@@ -389,8 +434,8 @@ public final class LegacyDataImporter {
                 new LinkedHashMap<Long, List<TransactionRow>>();
 
         for (int i = 0; i < rows.size(); i++) {
-            String row = rows.get(i).trim();
-            if (row.isEmpty()) continue;
+            String row = rows.get(i);
+            if (row.trim().isEmpty()) continue;
 
             try {
                 String[] f = row.split(",", -1);
@@ -401,6 +446,7 @@ public final class LegacyDataImporter {
                 String customer = required(f[2], "customer ID");
                 int quantity = integer(f[3], "quantity");
                 LocalDate date = LocalDate.parse(required(f[4], "sale date"));
+                if (saleId < 0 || quantity <= 0) throw new IllegalArgumentException("Invalid sale ID or quantity");
 
                 CustomerType type = "PUBLIC".equalsIgnoreCase(customer)
                         ? CustomerType.PUBLIC : CustomerType.MEMBER;
@@ -415,7 +461,7 @@ public final class LegacyDataImporter {
                     groups.put(Long.valueOf(saleId), group);
                 }
                 group.add(transactionRow);
-            } catch (IllegalArgumentException ex) {
+            } catch (IllegalArgumentException | java.time.DateTimeException ex) {
                 report.issue("Transactions.dat", i + 1, ex.getMessage());
             }
         }
@@ -470,13 +516,53 @@ public final class LegacyDataImporter {
 
             if (result.getStatus() == ImportResult.Status.INSERTED) {
                 report.salesImported++;
+                report.saleLinesImported += saleLines.size();
             } else if (result.getStatus() == ImportResult.Status.ALREADY_IMPORTED) {
                 report.salesAlreadyImported++;
+                report.skipped += saleLines.size();
             } else {
                 report.issue("Transactions.dat", first.fileLine,
                         "Sale import conflict for source sale " + first.saleId
                                 + ": " + result.getMessage());
             }
+        }
+    }
+
+    public static final class ImportFailure extends RuntimeException {
+        public ImportFailure(String summary) { super(summary); }
+    }
+
+    private static void seedSequence(WriteSession session, String category, String id) throws Exception {
+        long suffix;
+        try { suffix = Long.parseLong(id.substring(id.indexOf('/') + 1)); }
+        catch (NumberFormatException e) { throw new IllegalArgumentException("Product suffix is not numeric: " + id); }
+        if (suffix < 0 || suffix == Long.MAX_VALUE) throw new IllegalArgumentException("Product suffix outside allocation range: " + id);
+        // Allocator increments existing next_value before returning it, so store the highest imported suffix.
+        try (java.sql.PreparedStatement ps = session.getConnection().prepareStatement(
+                "INSERT INTO category_product_sequences(category_id,next_value) VALUES (?,?) "
+                + "ON CONFLICT(category_id) DO UPDATE SET next_value=GREATEST(category_product_sequences.next_value,EXCLUDED.next_value)")) {
+            ps.setString(1, category); ps.setLong(2, Math.max(1, suffix)); ps.executeUpdate();
+        }
+    }
+
+    private static void opening(WriteSession session, String id, Integer balance, int line) throws Exception {
+        if (balance == null) return;
+        try (java.sql.PreparedStatement query = session.getConnection().prepareStatement(
+                "SELECT points_delta,balance_after FROM loyalty_movements WHERE member_id=? AND movement_kind='MIGRATION_OPENING'")) {
+            query.setString(1, id);
+            try (java.sql.ResultSet rs = query.executeQuery()) {
+                if (rs.next()) {
+                    if (rs.getInt(1) != balance || rs.getInt(2) != balance || rs.next())
+                        throw new IllegalArgumentException("Conflicting opening movement for member: " + id);
+                    return;
+                }
+            }
+        }
+        try (java.sql.PreparedStatement ps = session.getConnection().prepareStatement(
+                "INSERT INTO loyalty_movements(member_id,sale_id,movement_kind,points_delta,balance_after,provenance) "
+                + "VALUES (?,NULL,'MIGRATION_OPENING',?,?,?)")) {
+            ps.setString(1, id); ps.setInt(2, balance); ps.setInt(3, balance);
+            ps.setString(4, "Members.dat line " + line + "; imported opening snapshot, not historical earning"); ps.executeUpdate();
         }
     }
 
@@ -534,6 +620,7 @@ public final class LegacyDataImporter {
             digest.update(Files.readAllBytes(file));
             digest.update((byte) 0);
         }
+        digest.update("RePOS-import-v2".getBytes(StandardCharsets.UTF_8));
         return digest.digest();
     }
 
@@ -545,7 +632,8 @@ public final class LegacyDataImporter {
     }
 
     private static String required(String value, String field) {
-        String result = value == null ? "" : value.trim();
+        String result = value == null ? "" : value;
+        if (!result.equals(result.trim())) throw new IllegalArgumentException(field + " contains surrounding whitespace; review source");
         if (result.isEmpty()) {
             throw new IllegalArgumentException(field + " cannot be empty.");
         }
@@ -562,19 +650,47 @@ public final class LegacyDataImporter {
 
     private static BigDecimal decimal(String value, String field) {
         try {
-            return new BigDecimal(required(value, field));
+            BigDecimal amount = new BigDecimal(required(value, field));
+            try { amount = amount.setScale(2, java.math.RoundingMode.UNNECESSARY); }
+            catch (ArithmeticException ex) { throw new IllegalArgumentException(field + " contains fractional cents"); }
+            if (amount.signum() < 0 || amount.compareTo(new BigDecimal("9999999999.99")) > 0)
+                throw new IllegalArgumentException(field + " outside supported range");
+            return amount;
         } catch (NumberFormatException ex) {
             throw new IllegalArgumentException("Invalid " + field + ": " + value);
         }
     }
 
     private static final class ImportReport {
+        private String commandId;
+        private int sourceRows, blankRows, skipped, saleLinesImported;
+        private final Map<String, Integer> sourceCounts = new LinkedHashMap<String, Integer>();
+        private void scan(Path directory) throws Exception {
+            try (java.util.stream.Stream<Path> paths = Files.list(directory)) {
+                for (Path path : (Iterable<Path>) paths.sorted()::iterator) {
+                    if (!Files.isRegularFile(path)) continue;
+                    String name = path.getFileName().toString();
+                    if (name.equals("Storekeepers.dat")) {
+                        int count = (int) Files.readAllLines(path, StandardCharsets.UTF_8).stream().filter(row -> !row.trim().isEmpty()).count();
+                        sourceCounts.put(name, count); sourceRows += count; skipped += count; continue;
+                    }
+                    if (!(name.matches("Vendors[A-Z]{3}\\.dat") || java.util.Arrays.asList("Category.dat", "Products.dat", "Members.dat", "Discounts.dat", "Transactions.dat").contains(name))) {
+                        warning("Unmapped file retained at source: " + name); continue;
+                    }
+                    int count = 0;
+                    for (String row : Files.readAllLines(path, StandardCharsets.UTF_8)) {
+                        if (row.trim().isEmpty()) blankRows++; else count++;
+                    }
+                    sourceCounts.put(name, count); sourceRows += count;
+                }
+            }
+        }
         private int categoryImported;
         private int productImported;
         private int memberImported;
         private int discountImported;
         private int vendorImported;
-        private int vendorLinksProcessed;
+        private int vendorLinksProcessed, vendorLinksImported;
         private int salesImported;
         private int salesAlreadyImported;
         private final List<String> issues = new ArrayList<String>();
@@ -585,7 +701,8 @@ public final class LegacyDataImporter {
         }
 
         private void skipped(String file, int line, String message) {
-            issues.add(file + " line " + line + " skipped: " + message);
+            skipped++;
+            warnings.add(file + " line " + line + " skipped: " + message);
         }
 
         private void warning(String message) {
@@ -593,13 +710,21 @@ public final class LegacyDataImporter {
         }
 
         private String toJson() {
-            return "{"
+            StringBuilder counts = new StringBuilder("{");
+            for (Map.Entry<String, Integer> entry : sourceCounts.entrySet()) {
+                if (counts.length() > 1) counts.append(',');
+                counts.append('"').append(escapeJson(entry.getKey())).append("\":").append(entry.getValue());
+            }
+            counts.append('}');
+            return "{\"commandId\":\"" + commandId + "\",\"sourceCounts\":" + counts + ",\"sourceRows\":" + sourceRows
+                    + ",\"blankRows\":" + blankRows + ",\"skippedRows\":" + skipped
+                    + ",\"errorCount\":" + issues.size() + ",\"saleLinesImported\":" + saleLinesImported + ","
                     + "\"categoriesImported\":" + categoryImported + ","
                     + "\"productsImported\":" + productImported + ","
                     + "\"membersImported\":" + memberImported + ","
                     + "\"discountsImported\":" + discountImported + ","
                     + "\"vendorsImported\":" + vendorImported + ","
-                    + "\"vendorLinksProcessed\":" + vendorLinksProcessed + ","
+                    + "\"vendorLinksProcessed\":" + vendorLinksProcessed + ",\"vendorLinksImported\":" + vendorLinksImported + ","
                     + "\"salesImported\":" + salesImported + ","
                     + "\"salesAlreadyImported\":" + salesAlreadyImported + ","
                     + "\"issues\":" + jsonArray(issues) + ","

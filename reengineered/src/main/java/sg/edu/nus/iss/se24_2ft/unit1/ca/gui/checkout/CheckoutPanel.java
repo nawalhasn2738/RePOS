@@ -33,9 +33,10 @@ public abstract class CheckoutPanel extends FeaturePanel {
     private java.util.List<CheckoutPanelListener> checkoutPanelListenerList;
 
     private Transaction transaction;
+    private boolean retryPending;
 
     protected CheckoutPanel() {
-        transaction = new Transaction();
+        transaction = createTransaction();
         checkoutPanelListenerList = new ArrayList<>();
 
          // Initial setting
@@ -90,6 +91,7 @@ public abstract class CheckoutPanel extends FeaturePanel {
         gbc.weightx = 0;
         JButton setMemberButton = new JButton("Membership");
         setMemberButton.addActionListener(e -> {
+            if (retryPending) { pendingRetryMessage(); return; }
             String memberFieldText = memberField.getText();
             String id = (String) JOptionPane.showInputDialog(this, "Membership ID", "Customer Detail",
                     JOptionPane.PLAIN_MESSAGE, null, null, memberFieldText);
@@ -98,7 +100,9 @@ public abstract class CheckoutPanel extends FeaturePanel {
             if (id == null || id.equals(memberFieldText))
                 return;
 
-            Member member = getMember(id);
+            Member member;
+            try { member = getMember(id); }
+            catch (RuntimeException failure) { showFailure(failure); return; }
             if (!id.isEmpty() && member == null) {
                 JOptionPane.showMessageDialog(this, "Member ID is not valid");
                 return;
@@ -115,7 +119,9 @@ public abstract class CheckoutPanel extends FeaturePanel {
         proceedPaymentButton = new JButton("Proceed to Payment");
         proceedPaymentButton.setEnabled(false);
         proceedPaymentButton.addActionListener(e -> {
-            transaction.setDiscount(getDiscount(transaction.getCustomer()));
+            if (!retryPending) {
+            try { transaction.setDiscount(getDiscount(transaction.getCustomer())); }
+            catch (RuntimeException failure) { showFailure(failure); return; }
             ConfirmPaymentDialog cpd = new ConfirmPaymentDialog(this, transaction);
             cpd.setVisible(true);
 
@@ -123,7 +129,17 @@ public abstract class CheckoutPanel extends FeaturePanel {
                 return;
 
             transaction.setDate(new Date());
-            checkoutPanelListenerList.forEach(l -> l.addTransactionRequested(transaction));
+            }
+            try { checkoutPanelListenerList.forEach(l -> l.addTransactionRequested(transaction)); }
+            catch (RuntimeException failure) {
+                for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+                    if (cause instanceof sg.edu.nus.iss.se24_2ft.unit1.ca.persistence.transaction.UnitOfWork.OutcomeUnknownException)
+                        retryPending = true;
+                }
+                JOptionPane.showMessageDialog(this, failure.getMessage(), "Checkout failed", JOptionPane.ERROR_MESSAGE);
+                return;
+            }
+            retryPending = false;
 
             String[] selectionList = { "Print Receipt and Return", "Return" };
             int option = JOptionPane.showOptionDialog(this, "Transaction Completed", "Transaction Completed",
@@ -199,6 +215,7 @@ public abstract class CheckoutPanel extends FeaturePanel {
         gbc.weightx = 0;
         addItemButton = new JButton("Add Item");
         addItemButton.addActionListener(e -> {
+            if (retryPending) { pendingRetryMessage(); return; }
             String productId = productField.getText().toUpperCase();
             if (productId.isEmpty()) {
                 System.out.println("Product ID is empty");
@@ -211,7 +228,9 @@ public abstract class CheckoutPanel extends FeaturePanel {
                 return;
             }
 
-            Product product = getProduct(productId);
+            Product product;
+            try { product = getProduct(productId); }
+            catch (RuntimeException failure) { showFailure(failure); return; }
             if (product == null) {
                 JOptionPane.showMessageDialog(this, "Product ID is not valid", "Error", JOptionPane.ERROR_MESSAGE);
                 return;
@@ -255,7 +274,8 @@ public abstract class CheckoutPanel extends FeaturePanel {
     }
 
     private void newTransactionRequested() {
-        transaction = new Transaction();
+        if (retryPending) { pendingRetryMessage(); return; }
+        transaction = createTransaction();
         setTableModel(transaction.getTableModel());
         memberField.setText(null);
         subTotalField.setText(Util.formatDollar(0));
@@ -263,6 +283,18 @@ public abstract class CheckoutPanel extends FeaturePanel {
     }
 
     abstract protected Product getProduct(String id);
+
+    protected Transaction createTransaction() { return new Transaction(); }
+
+    private void pendingRetryMessage() {
+        JOptionPane.showMessageDialog(this, "Checkout outcome is unresolved. Use Proceed to Payment to retry the unchanged sale "
+                + "before editing or starting another basket.", "Checkout reconciliation required", JOptionPane.WARNING_MESSAGE);
+    }
+
+    private void showFailure(RuntimeException failure) {
+        JOptionPane.showMessageDialog(this, "Could not load checkout data. Check database connectivity. "
+                + failure.getMessage(), "Checkout unavailable", JOptionPane.ERROR_MESSAGE);
+    }
 
     abstract protected Member getMember(String id);
 

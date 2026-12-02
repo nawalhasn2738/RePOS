@@ -9,6 +9,8 @@ import javax.swing.table.AbstractTableModel;
 import javax.swing.table.TableModel;
 import java.util.*;
 import java.util.stream.Stream;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 
 public class Transaction {
     private Integer id;
@@ -17,6 +19,8 @@ public class Transaction {
 
     //derived
     private double subtotal;
+    private final boolean decimalMoney;
+    private BigDecimal decimalSubtotal = BigDecimal.ZERO;
 
     //not persisted
     private Discount discount;
@@ -27,6 +31,29 @@ public class Transaction {
     private List<TransactionItem> transactionItemList;
     private Map<String, TransactionItem> transactionItemMap;
     private AbstractTableModel tableModel;
+    private java.math.BigDecimal committedSubtotal, committedDiscount, committedTotal;
+
+    /** Apply authoritative committed amounts to the existing receipt presentation. */
+    public void markCommitted(long saleId, java.math.BigDecimal subtotal,
+                              java.math.BigDecimal discount, java.math.BigDecimal total,
+                              int earned, Date occurredAt) {
+        this.id = Math.toIntExact(saleId);
+        this.committedSubtotal = subtotal;
+        this.committedDiscount = discount;
+        this.committedTotal = total;
+        this.creditPoint = earned;
+        this.date = occurredAt;
+    }
+
+    public void replaceReceiptItems(List<TransactionItem> items) {
+        if (id == null) throw new IllegalStateException("Receipt requires a committed sale.");
+        transactionItemList = new ArrayList<TransactionItem>(items);
+        transactionItemMap.clear();
+        for (TransactionItem item : transactionItemList) {
+            item.setParent(this); transactionItemMap.put(item.getProduct().getId(), item);
+        }
+        if (tableModel != null) tableModel.fireTableDataChanged();
+    }
 
 
     /**
@@ -34,6 +61,12 @@ public class Transaction {
      */
 
     public Transaction() {
+        this(false);
+    }
+
+    /** Database-mode preview must agree with the service's approved cent rounding. */
+    public Transaction(boolean decimalMoney) {
+        this.decimalMoney = decimalMoney;
         id = null;
         customer = null;
         date = null;
@@ -63,23 +96,35 @@ public class Transaction {
 
     public int getCreditPoint() { return creditPoint; }
 
-    public double getSubtotal() { return subtotal; }
+    public double getSubtotal() {
+        if (committedSubtotal != null) return committedSubtotal.doubleValue();
+        return decimalMoney ? decimalSubtotal.doubleValue() : subtotal;
+    }
 
     public double getDiscountAmount() {
+        if (committedDiscount != null) return committedDiscount.doubleValue();
         if (discount == null) return 0;
+        if (decimalMoney) return decimalSubtotal.multiply(BigDecimal.valueOf(discount.getPercent()))
+                .divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP).doubleValue();
 
         return (discount.getPercent() / 100.0) * subtotal;
     }
 
     public double getSubtotalAfterDiscount() {
+        if (committedTotal != null) return committedTotal.doubleValue();
+        if (decimalMoney) return decimalSubtotal.subtract(BigDecimal.valueOf(getDiscountAmount())).doubleValue();
         return subtotal - getDiscountAmount();
     }
 
     public double getBalance() {
+        if (decimalMoney || committedTotal != null) return BigDecimal.valueOf(getSubtotalAfterDiscount())
+                .subtract(BigDecimal.valueOf(payment)).subtract(BigDecimal.valueOf(getRedeemPointValue())).doubleValue();
         return getSubtotalAfterDiscount() - payment - getRedeemPointValue();
     }
 
     public double getRedeemPointValue() {
+        if (decimalMoney) return BigDecimal.valueOf(redeemPoint)
+                .multiply(BigDecimal.valueOf(TransactionManager.POINT_TO_DOLLAR)).doubleValue();
         return redeemPoint * TransactionManager.POINT_TO_DOLLAR;
     }
 
@@ -179,6 +224,8 @@ public class Transaction {
         }
 
         subtotal += transactionItem.getQuantity() * product.getPrice();
+        if (decimalMoney) decimalSubtotal = decimalSubtotal.add(BigDecimal.valueOf(product.getPrice())
+                .multiply(BigDecimal.valueOf(transactionItem.getQuantity())));
     }
 
     public boolean setCustomer(Customer customer) {

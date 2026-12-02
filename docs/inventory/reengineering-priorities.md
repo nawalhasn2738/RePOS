@@ -1,3 +1,28 @@
+# Current evaluation risk register ? 2 December 2026
+
+This section supersedes implementation-status assumptions in the historical inventory priorities below. Likelihood/impact are qualitative engineering assessments, not measured incident rates. Layer ownership is an agreed responsibility, not evidence of authorship or sign-off.
+
+| Risk | Likelihood | Impact | Current mitigation/evidence | Remaining gate / accountable review |
+|---|---|---|---|---|
+| Real PostgreSQL integration has not run | High (known verification gap) | High | SQL/schema and code inspected; controlled transaction tests pass; no false integration pass claimed. | Shared: disposable DB, migrations twice, import twice, provision/login, sale/rollback/restart rehearsal. |
+| Local integration differs from published Git main | High (observed) | High | README separates `296ef61` from uncommitted assistant-assisted work. | Shared: review/deliver correct source snapshot through normal authorized workflow; this session does not commit/push. |
+| Partial sale / stock race | Medium residual | High | One UnitOfWork connection; versioned conditional stock updates; failures throw; stateful rollback tests. | Iman/Hamna: real concurrent stock and loyalty tests; DB fault injection without user data. |
+| Unknown commit / duplicate retry | Medium | High | UUID/fingerprint and atomic receipt; same-ID replay/conflict tests; pending UI basket is retained. | Shared: test real disconnects/concurrency. Unresolved command IDs are not automatically recovered after process restart. |
+| Import conflict or lost historical facts | Medium | High | Whole-batch rollback on issues, source counts, matching-record checks, immutable source files, provenance, NULL unknowns. | Hamna/shared: real reconciliation; raw-row DB archive absent, vendor-name ambiguity and unknown balances require manual review. |
+| Migration checksum/bootstrap and allocator correctness | Medium | High | Versioned V1?V4; runner history/checksum checks; imported allocation high-water seeding. | Hamna/shared: fresh/repeated migrations and sequence allocation on PostgreSQL; do not edit applied migration SQL. |
+| Discount/loyalty/rounding differences | Medium | High | Recovered active $5/point and floor(subtotal/$10), approved BigDecimal/HALF_UP; decimal UI preview regression tested. | Iman/shared: approved examples and full payment dialogs. Unknown imported first-purchase eligibility cannot be inferred. |
+| Credentials/provisioning | Medium | High | Environment settings; maintained Argon2id library; explicit console provisioning; plaintext import excluded. | Iman/Hamna/shared: live provisioning/login, parameter benchmarking and role permissions; no credential disclosure. |
+| Date-filter/report/receipt inconsistency | Low?Medium | Medium | Host-zone report tests preserve Singapore calendar dates; empty range and committed snapshot display tested. | Nawal/shared: native UI and restart persistence; no historical receipt-reprint feature. |
+| GUI freeze / legacy parsing/mutable state | Medium | Medium | Bounded JDBC timeouts; UI catches operation failures; headless callback tests. | Nawal/shared: manual responsiveness/input tests; synchronous EDT I/O and legacy numeric-entry limitations remain. |
+| Incomplete feature/equivalence claims | High if mislabeled | High | Explicit add/list scope; no edit/delete/profile editing claimed; original baseline retained. | Shared: full accepted-workflow regression; original JUnit suite and Java 8 VM are unverified. |
+| Individual contribution / major-refactoring acceptance | Medium | High | Commit-backed before/after records, ownership separated from uncommitted assistant-assisted work. | Each member: understand own work, obtain instructor acceptance of restructuring entries, sign actual final distribution; no fabricated signatures. |
+
+Latest recorded local evidence: 79 compiled Java files, 88 passing tests, zero failures. Tests include real synthetic file operations and headless Swing, but JDBC/repository boundaries are doubled. No real PostgreSQL test has run. See [testing evidence](../refactoring/refactoring-evidence.md), [migration verification](../handover/legacy-import-and-reporting.md) and [presentation/release gates](../handover/team-integration-guide.md).
+
+## Historical inventory priorities (baseline-era findings)
+
+The remainder is retained as original legacy analysis. Its future-tense assignments and absence-of-implementation statements refer to that earlier checkpoint, not current normal PostgreSQL mode.
+
 # RePOS: inventory risk assessment and reengineering priorities
 
 Task 1.3. Assessment date: 2026-11-25. Baseline: `legacy/`, original commit `87bee5fed6e44cf87fd91a05de42a6817ae81002`.

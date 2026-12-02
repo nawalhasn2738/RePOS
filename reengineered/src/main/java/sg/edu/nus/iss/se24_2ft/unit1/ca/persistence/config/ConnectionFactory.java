@@ -17,10 +17,11 @@ public final class ConnectionFactory {
     }
 
     public Connection getConnection() throws SQLException {
-        return DriverManager.getConnection(
-            config.getUrl(),
-            config.getUsername(),
-            config.getPassword()
-        );
+        java.util.Properties properties = new java.util.Properties();
+        properties.setProperty("user", config.getUsername());
+        properties.setProperty("password", config.getPassword());
+        properties.setProperty("connectTimeout", "5");
+        properties.setProperty("socketTimeout", "15");
+        return DriverManager.getConnection(config.getUrl(), properties);
     }
 }

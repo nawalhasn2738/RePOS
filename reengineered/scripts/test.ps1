@@ -15,11 +15,16 @@ try {
     [IO.File]::WriteAllLines($argumentsFile, [string[]]$quotedPaths, (New-Object Text.UTF8Encoding($false)))
     & javac -version
     if ($LASTEXITCODE -ne 0) { throw 'javac unavailable' }
-    & javac --release 8 -encoding UTF-8 -d $classes "@$argumentsFile"
+    $libraries = Join-Path $projectRoot 'lib/*'
+    & javac --release 8 -encoding UTF-8 -cp $libraries -d $classes "@$argumentsFile"
     if ($LASTEXITCODE -ne 0) { throw "Compilation failed: exit $LASTEXITCODE" }
     Write-Output "Compiled $($sourceFiles.Count) source files with --release 8"
-    & java '-Djava.awt.headless=true' -cp $classes repos.refactoring.RefactoringTests
+    & java '-Djava.awt.headless=true' -cp "$classes;$libraries" repos.refactoring.RefactoringTests
     if ($LASTEXITCODE -ne 0) { throw "Tests failed: exit $LASTEXITCODE" }
+    & java '-Djava.awt.headless=true' -cp "$classes;$libraries" repos.refactoring.DatabaseBindingTests
+    if ($LASTEXITCODE -ne 0) { throw "Database binding tests failed: exit $LASTEXITCODE" }
+    & java '-Djava.awt.headless=true' -cp "$classes;$libraries" repos.refactoring.CheckoutWorkflowTests
+    if ($LASTEXITCODE -ne 0) { throw "Checkout workflow tests failed: exit $LASTEXITCODE" }
 } finally {
     if ([IO.Path]::GetFullPath($resolvedOutput).StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase) -and
         (Split-Path -Leaf $resolvedOutput).StartsWith('RePOS-refactoring-build-')) {

@@ -9,6 +9,12 @@ import java.util.stream.Collectors;
  * @author: Tran Ngoc Hieu
  */
 public class Member implements Customer {
+    public static Member snapshot(String id, String name, int balance) {
+        Member member = new Member(id, name);
+        member.setId();
+        member.setLoyaltyPoint(balance);
+        return member;
+    }
     private String id, requestedId, name;
     private int loyaltyPoint;
 
@@ -34,6 +40,12 @@ public class Member implements Customer {
 
     public int getLoyaltyPoint() {
         return loyaltyPoint;
+    }
+
+    /** Refresh a detached receipt snapshot from a known database balance. */
+    public void synchronizeSnapshotBalance(int balance) {
+        if (balance < 0) throw new IllegalArgumentException("Balance cannot be negative.");
+        loyaltyPoint = balance;
     }
 
     @Override

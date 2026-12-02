@@ -204,3 +204,39 @@ Existing code has GUI classes, manager/model classes and utilities, **but not se
 | Shared utilities | Small deterministic parsing/formatting/time helpers | Keep policies and row schemas in their proper responsibilities; avoid global mutable formatter coupling. |
 
 No refactoring, layer separation or relational migration is implemented. Open decisions about rules, history, credentials and outputs remain those in [reengineering priorities](../inventory/reengineering-priorities.md).
+
+
+## Implemented reengineered architecture ? local working tree, 2 December 2026
+
+The earlier sections recover the **legacy baseline**; they do not describe normal current startup. The committed foundation is supplemented by uncommitted assistant-assisted integration. See [team ownership and implemented flow](../handover/team-integration-guide.md) for the authorship boundary.
+
+```mermaid
+flowchart LR
+    subgraph Before[Legacy baseline]
+      LUI[Swing panels and mutable Transaction] --> LM[Managers: rules + table models + file I/O]
+      LM --> DAT[Comma-delimited .dat files]
+      LT[TransactionManager] --> MW[Separate member / product / history writes]
+      MW --> DAT
+    end
+    subgraph After[Current PostgreSQL mode]
+      UI[Swing / DatabaseStoreBinding] --> S[StoreService / PostgresStoreService]
+      S --> P[CheckoutService.prepare / StoreCheckoutPolicy]
+      S --> U[UnitOfWork + repository ports]
+      U --> J[Jdbc repositories on supplied session]
+      J --> DB[(PostgreSQL)]
+    end
+```
+
+| Concern | Legacy implementation / limitation | Current implementation / benefit and limit |
+|---|---|---|
+| Presentation | Managers exposed Swing models and live entities; launcher wired every dependency. | StoreFeatures/DatabaseStoreBinding supply detached read projections and service callbacks. ProductTableModels supports explicit legacy comparison mode. Some legacy model/preview Swing coupling remains. |
+| Business logic | Validation/calculation spread across Transaction, TransactionManager and payment dialogs. | CheckoutCommand and CheckoutService prepare intent; StoreCheckoutPolicy implements maximum eligible discount, active loyalty conversions and approved decimal rounding; PostgresStoreService coordinates operations. Not a claim of complete UI-independent domain modeling. |
+| Data access | Managers parsed and rewrote files; failures could be printed without reversing earlier writes. | Seven repository interfaces/JDBC adapters operate on UnitOfWork sessions. Foreign keys/checks protect relationships/ranges. Real SQL behavior still needs a server rehearsal. |
+| Sale integrity | Separate loyalty, product and history writes; stock-failure fallback could still record a sale. | Stock, sale/lines/payment, loyalty and receipt share one write transaction. Failed results throw; uncertain commits use command IDs. Controlled tests verify orchestration, not server locking/durability. |
+| History/receipts | Five-field sale rows omit original money; reports can lose lines/customer identity. | Relational sale/line snapshots; importer keeps known date/identity/order and NULL unknown amounts. Receipts use committed snapshot lines. No historical receipt-reprint UI. |
+| Access/startup | File plaintext staff login; hardwired runtime files. | Default StoreContext.database probes DB before staff login; Argon2id credentials via repository and explicit provisioning. --legacy is the only launcher file route; no silent fallback. Live login unverified. |
+| Testing/configuration | Historic JUnit/IDE dependencies and runtime file setup. | Environment-based database settings, temporary-output PowerShell runner, headless callbacks and injected test doubles. Java 8 VM and full GUI equivalence remain unverified. |
+
+Exact implementation sources (relative to `reengineered/src/main/java/sg/edu/nus/iss/se24_2ft/unit1/ca/`): `StoreApplication.java`, `bootstrap/StoreContext.java`, `gui/StoreFeatures.java`, `gui/DatabaseStoreBinding.java`, `service/StoreService.java`, `service/PostgresStoreService.java`, `service/CheckoutService.java`, `service/StoreCheckoutPolicy.java`, `persistence/repository/*Repository.java`, `persistence/transaction/UnitOfWork.java`. Bootstrap selects concrete JDBC types; services use repository interfaces and UnitOfWork; repositories do not call Swing.
+
+Java and Swing retain the legacy UI and reduce rewrite scope. JDBC repositories expose explicit SQL/transaction ownership while remaining Java 8 compatible. PostgreSQL supplies relational integrity and transactions unavailable in independent text rewrites. Bouncy Castle provides maintained Argon2id implementation for the existing schema; the PostgreSQL driver is reused. These are design rationales, not benchmarked performance claims.

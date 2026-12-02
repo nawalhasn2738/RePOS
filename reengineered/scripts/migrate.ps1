@@ -75,6 +75,15 @@ $previousPassword = $env:PGPASSWORD
 $env:PGPASSWORD = $env:REPOS_DB_PASSWORD
 
 try {
+    & $psql -X -v ON_ERROR_STOP=1 -h $dbHost -p $dbPort -U $env:REPOS_DB_USER -d $dbName -c @"
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    version VARCHAR(32) PRIMARY KEY,
+    description TEXT NOT NULL,
+    checksum CHAR(64) NOT NULL,
+    applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+"@
+    if ($LASTEXITCODE -ne 0) { throw 'Could not initialise schema_migrations. Check database connectivity and permissions.' }
     Write-Host "`n========== DATABASE CONNECTION ==========" -ForegroundColor Cyan
     Write-Host "Host: $dbHost"
     Write-Host "Port: $dbPort"

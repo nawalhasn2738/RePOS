@@ -9,6 +9,13 @@ import java.util.stream.Collectors;
  * Created by yangzai on 26/2/16.
  */
 public class Product {
+    /** Presentation snapshot; persistence remains owned by repositories. */
+    public static Product snapshot(String id, String name, String description, int quantity,
+                                   double price, int threshold, int orderQuantity) {
+        Product product = new Product(name, description, quantity, price, 0, threshold, orderQuantity);
+        product.setId(id);
+        return product;
+    }
     private String id, name, description;
     private int quantity, barcode, threshold, orderQuantity;
     private double price;
@@ -47,6 +54,12 @@ public class Product {
     public Category getCategory() { return category; }
 
     public boolean isUnderstock() { return quantity <= threshold; }
+
+    /** Refresh a detached presentation snapshot after a committed database operation. */
+    public void synchronizeSnapshotQuantity(int quantity) {
+        if (quantity < 0) throw new IllegalArgumentException("Quantity cannot be negative.");
+        this.quantity = quantity;
+    }
 
     @Override
     public String toString() {

@@ -129,8 +129,8 @@ public interface TransactionRepository {
             this.productName = required(productName, "productName");
             this.productDescription = productDescription;
             this.quantity = quantity;
-            this.unitPrice = amount(unitPrice, "unitPrice");
-            this.lineAmount = amount(lineAmount, "lineAmount");
+            this.unitPrice = optionalAmount(unitPrice, "unitPrice");
+            this.lineAmount = optionalAmount(lineAmount, "lineAmount");
         }
 
         public int getLineNumber() { return lineNumber; }

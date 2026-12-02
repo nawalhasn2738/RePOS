@@ -44,6 +44,9 @@ public final class CheckoutCommand {
         if (lines == null || lines.isEmpty()) {
             throw new IllegalArgumentException("At least one checkout line is required.");
         }
+        for (Line line : lines) {
+            if (line == null) throw new IllegalArgumentException("Checkout lines cannot be null.");
+        }
         if (customerType == CustomerType.PUBLIC && requestedRedeemedPoints != 0) {
             throw new IllegalArgumentException("Public checkout cannot redeem loyalty points.");
         }
@@ -53,6 +56,13 @@ public final class CheckoutCommand {
         if (paymentAmount == null || paymentAmount.signum() < 0) {
             throw new IllegalArgumentException("Payment amount cannot be negative.");
         }
+        // Legacy payment entry accepts cents only; never round an insufficient tender upwards.
+        try { paymentAmount = paymentAmount.setScale(2, java.math.RoundingMode.UNNECESSARY); }
+        catch (ArithmeticException invalidPrecision) {
+            throw new IllegalArgumentException("Payment amount must be an exact number of cents.", invalidPrecision);
+        }
+        if (paymentAmount.compareTo(new BigDecimal("9999999999.99")) > 0)
+            throw new IllegalArgumentException("Payment amount exceeds NUMERIC(12,2).");
 
         this.memberId = memberId == null ? null : memberId.trim();
         this.lines = Collections.unmodifiableList(new ArrayList<Line>(lines));

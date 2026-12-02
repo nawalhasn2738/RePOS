@@ -1,3 +1,44 @@
+# Refactoring evidence for final evaluation
+
+Updated 2 December 2026 from code and Git history. Java paths in the table are relative to `reengineered/src/main/java/sg/edu/nus/iss/se24_2ft/unit1/ca/`; original counterparts are under `legacy/src/sg/edu/nus/iss/se24_2ft/unit1/ca/`. Benefits below are structural; no measured speed or complexity percentage is claimed.
+
+## Three evidence-backed restructuring entries per member
+
+| Entry / member | Legacy problem | Change and exact files/classes | Reason and benefit | Git evidence and limits |
+|---|---|---|---|---|
+| N1 ? Nawal | `ProductManager` mixed stock/files with two Swing models; stock notifications required view construction. | `product/ProductManager.java`, `product/ProductCatalogListener.java`, `gui/ProductTableModels.java`. | Extract inventory projections and observer lifecycle; stock operations can run without a view. | `460f737`; manager remains file-backed in explicit legacy mode. |
+| N2 ? Nawal | `StoreApplication.main` mixed paths, managers, bindings and windows. | `bootstrap/StorePaths.java`, `bootstrap/StoreContext.java`, `gui/StoreFeatures.java`, `gui/StoreWindowFactory.java`, `StoreApplication.java`. | Separate composition/window/environment concerns; allow headless assembly tests. | `460f737`; original extraction was file-backed. Current PostgreSQL composition is later local work. |
+| N3 ? Nawal | `ReportPanel` combined controls, sorting, date rendering and filtering. | `gui/ReportPanel.java`, `gui/TransactionReportBinding.java`. | Extract a testable presentation binding without manager/file dependencies. | `460f737`; later database date mapping is not credited to this commit. |
+| I1 ? Iman | Mutable `Transaction`/UI state carried partially validated checkout intent. | `service/CheckoutCommand.java`, `service/CheckoutResult.java`. | Introduce immutable validated intent and typed outcomes; reduce dependence on mutable Swing basket state. | `8a08bf8`; subsequent fractional-cent/null-line hardening is local. Current durable API returns SaleSnapshot, not CheckoutResult. |
+| I2 ? Iman | Formulas were spread across `Transaction`, `TransactionManager`, `ConfirmPaymentDialog`. | `service/CheckoutPolicy.java` and its amount/loyalty value types. | Extract an injectable calculation boundary so validation and calculations can be tested independently. | `8a08bf8`; this is a **contract extraction**, not the production implementation. `StoreCheckoutPolicy` is later local work. |
+| I3 ? Iman | Existence, aggregate stock and payment checks were distributed across UI/domain/manager code. | `service/CheckoutService.java`; `reengineered/src/test/java/repos/refactoring/RefactoringTests.java`. | Extract read-only preparation through CheckoutData; centralize validation including duplicate-line stock totals. | `7d22049`, `9a3f967`; prepare performs no durable sale. Later atomic orchestration is not attributed to these commits. |
+| H1 ? Hamna | File managers combined access/storage and exposed live model state. | `persistence/repository/CategoryRepository.java`, `ProductRepository.java`, `MemberRepository.java`, `DiscountRepository.java`, `TransactionRepository.java`, `StaffRepository.java`, `VendorRepository.java`, plus corresponding seven `Jdbc*Repository.java` implementations. | Extract persistence contracts/DTOs from PostgreSQL SQL; enable injection into services. | `91acb21`; adding repositories did not itself connect startup/UI. |
+| H2 ? Hamna | `TransactionManager` independently wrote members, products and transaction files. | `persistence/transaction/UnitOfWork.java`, `persistence/config/ConnectionFactory.java`, `DatabaseConfig.java`. | Extract one connection/commit owner with reusable receipt/idempotency infrastructure. | `91acb21`; final application orchestration is later local work; server rollback/concurrency unverified. |
+| H3 ? Hamna | File loaders mixed parsing/reconstruction with runtime responsibilities and lost historic financial detail. | `persistence/importer/LegacyDataImporter.java`, `persistence/repository/JdbcTransactionRepository.java`; `reengineered/src/main/resources/db/migration/V1__create_initial_schema.sql`, `V2__category_product_sequences.sql`, `V3__discount_version.sql`, `V4__legacy_import_provenance.sql`. | Separate import mapping/provenance from live sales; introduce relational keys and explicit historical unknowns. | `91acb21`; CLI, opening movements, allocation seeding and full reconciliation were later local fixes. |
+
+These are supported **responsibility extractions/restructurings**, not nine independently proven behavior-preserving transformations. H3 includes data restructuring/forward-engineering additions; I2 is a contract extraction. Whether each meets the instructor's definition of a **major refactoring** requires review. Do not invent another completed refactoring or describe interface extraction as a full production subsystem.
+
+## Current integration and attribution
+
+Local `StoreService`, `PostgresStoreService`, `StoreCheckoutPolicy`, `DatabaseStoreBinding`, `Argon2Credentials`, `ProvisionStaff`, `ImportLegacy`, runner and subsequent fixes were developed with assistant support in this session and remain uncommitted. They are present implementation, not proof of personal student authorship. Layer ownership does not transfer authorship. See the [contribution table/sign-off requirements](../handover/team-integration-guide.md).
+
+## Current testing evidence
+
+Last recorded complete run: **79 source files compiled with `--release 8`; 88 tests passed, zero failed** using javac `25.0.5.1`. Suites: 36 RefactoringTests, 25 DatabaseBindingTests, 27 CheckoutWorkflowTests. The documentation-only pass reruns the script once after edits; actual output must be reported if different.
+
+| Evidence level | Actual execution | Limit |
+|---|---|---|
+| Focused file tests | Real managers and temporary synthetic files; headless Swing adapters. | Not PostgreSQL or full legacy equivalence. |
+| Policy/binding tests | Real policy/callbacks with recording services and repository/JDBC doubles. | Native success-dialog boundary is stopped headlessly; not a full desktop run. |
+| Stateful workflow tests | Actual service/UnitOfWork with a transaction-state double supporting rollback, receipts and import fixtures. | Not PostgreSQL SQL, locking, server rollback or durability. |
+| Real PostgreSQL integration | **Not executed** in the observed environment. | No migration/import, provisioning/login, durable sale, real rollback or restart pass claimed. |
+
+Command: `.\reengineered\scripts\test.ps1`. Java 8 source/API target is checked, not execution on a Java 8 VM. The original JUnit suite and complete application equivalence remain unverified. See [risks](../inventory/reengineering-priorities.md) and [database verification commands](../handover/legacy-import-and-reporting.md).
+
+## Historical Task 4.1 snapshot boundary
+
+The original record below applies to Nawal's scoped extraction at `460f737` (48 files/21 tests). Statements about unchanged port files, absent services/dependencies, startup arguments and manifests are **historical**, not current working-tree claims. Current operation is described in README and the integration guide.
+
 # Task 4.1: refactoring evidence
 
 Implementation/verification date: 2026-11-25. Selection was written in [selected-refactorings.md](selected-refactorings.md) **before copying or changing production code**. Nawal owns these three initial architecture/presentation refactorings. This is a working port with focused improvements, not a completed reengineered POS or approval of unresolved legacy behavior.

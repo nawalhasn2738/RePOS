@@ -34,9 +34,10 @@ public final class DatabaseConfig {
         String username = System.getenv("REPOS_DB_USER");
         String password = System.getenv("REPOS_DB_PASSWORD");
 
-        if (url == null || url.trim().isEmpty()) {
-            url = "jdbc:postgresql://localhost:5432/repos_db";
-        }
+        if (url == null || url.trim().isEmpty() || username == null || username.trim().isEmpty()
+                || password == null || password.isEmpty())
+            throw new IllegalArgumentException("Set REPOS_DB_URL, REPOS_DB_USER and REPOS_DB_PASSWORD for PostgreSQL mode. "
+                    + "Use --legacy only to explicitly select file storage.");
 
         return new DatabaseConfig(url, username, password);
     }

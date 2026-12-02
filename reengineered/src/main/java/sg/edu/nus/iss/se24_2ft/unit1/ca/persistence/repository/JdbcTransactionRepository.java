@@ -38,6 +38,8 @@ public final class JdbcTransactionRepository implements TransactionRepository {
             if (line == null || !lineNumbers.add(line.getLineNumber())) {
                 throw new IllegalArgumentException("Duplicate or invalid sale line.");
             }
+            if (line.getUnitPrice() == null || line.getLineAmount() == null)
+                throw new IllegalArgumentException("New sales require known unit prices and line amounts.");
             if (!products.add(line.getProductId())) {
                 throw new IllegalArgumentException("Duplicate product in sale lines.");
             }
@@ -228,15 +230,18 @@ public final class JdbcTransactionRepository implements TransactionRepository {
 
         Connection c = connection(session);
 
-        String existing = "SELECT target_sale_id FROM legacy_sale_imports " +
+        String existing = "SELECT target_sale_id, source_sale_id FROM legacy_sale_imports " +
                 "WHERE source_name = ? AND group_key = ?";
         try (PreparedStatement ps = c.prepareStatement(existing)) {
             ps.setString(1, sourceKeys.getSourceName());
             ps.setString(2, sourceKeys.getGroupKey());
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
+                    long target = rs.getLong(1);
+                    if (rs.getLong(2) != draft.getSourceSaleId() || !sameLegacySale(session, target, draft, sourceKeys))
+                        return new ImportResult(ImportResult.Status.CONFLICT, target, "Existing source key has changed sale content or line provenance.");
                     return new ImportResult(ImportResult.Status.ALREADY_IMPORTED,
-                            rs.getLong(1), "This legacy sale was already imported.");
+                            target, "Identical legacy sale already imported.");
                 }
             }
         }
@@ -316,6 +321,30 @@ public final class JdbcTransactionRepository implements TransactionRepository {
 
         return new ImportResult(ImportResult.Status.INSERTED, targetId,
                 "Legacy sale imported without replaying stock or loyalty changes.");
+    }
+
+    private boolean sameLegacySale(ReadSession session, long target, LegacySaleDraft draft, SourceRecordKeys keys) throws SQLException {
+        Optional<SaleSnapshot> found = findById(session, target);
+        if (!found.isPresent()) return false;
+        SaleSnapshot old = found.get();
+        if (old.getDatePrecision() != DatePrecision.DATE || old.getCustomerType() != draft.getCustomerType()
+                || !Objects.equals(old.getMemberId(), draft.getMemberId()) || !Objects.equals(old.getSaleDate(), draft.getSaleDate())
+                || old.getLines().size() != draft.getLines().size()) return false;
+        String sql = "SELECT line_key, source_line_ordinal FROM legacy_sale_import_lines "
+                + "WHERE target_sale_id=? AND source_name=? ORDER BY line_number";
+        try (PreparedStatement ps = connection(session).prepareStatement(sql)) {
+            ps.setLong(1, target); ps.setString(2, keys.getSourceName());
+            try (ResultSet rs = ps.executeQuery()) {
+                for (int i = 0; i < draft.getLines().size(); i++) {
+                    LegacySaleLine line = draft.getLines().get(i);
+                    NewSaleLine previous = old.getLines().get(i);
+                    if (!rs.next() || !keys.getLineKeys().get(i).equals(rs.getString(1))
+                            || line.getSourceLineOrdinal() != rs.getInt(2)
+                            || !line.getProductId().equals(previous.getProductId()) || line.getQuantity() != previous.getQuantity()) return false;
+                }
+                return !rs.next();
+            }
+        }
     }
 
     private static Connection connection(ReadSession session) throws SQLException {

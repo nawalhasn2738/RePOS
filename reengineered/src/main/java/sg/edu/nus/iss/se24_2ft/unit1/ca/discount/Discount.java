@@ -9,6 +9,12 @@ import sg.edu.nus.iss.se24_2ft.unit1.ca.util.Util;
  * Created by Nguyen Trung on 27/2/16.
  */
 public class Discount {
+    public static Discount snapshot(String code, String description, Date start, int period,
+                                    double percent, boolean memberOnly) {
+        Discount discount = new Discount(code, description, start, period, percent, memberOnly);
+        discount.setCode();
+        return discount;
+    }
     private String code, requestedCode, description;
     private Date start; // Null for ALWAYS applicable
     private int period; // -1 for ALWAYS applicable

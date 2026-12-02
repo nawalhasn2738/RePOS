@@ -1,104 +1,88 @@
-# RePOS — Legacy POS Reengineering
+# RePOS ? Legacy POS Reengineering
 
-RePOS is a Software Engineering semester project by **Nawal, Iman, and Hamna**. We are reengineering an existing Java Point-of-Sale system while preserving its original implementation for comparison.
+RePOS is Nawal, Iman and Hamna's Software Reengineering semester project. It modernizes the Java Swing **University Souvenir Store Application**, retaining the original source for comparison.
 
-- **RePOS repository:** https://github.com/nawalhasn2738/RePOS.git
-- **Original repository:** https://github.com/yangzai/unit1-ca
-- **Preserved original commit:** `87bee5fed6e44cf87fd91a05de42a6817ae81002`
-- **Baseline provenance:** [docs/legacy/BASELINE.md](docs/legacy/BASELINE.md)
+- Repository: https://github.com/nawalhasn2738/RePOS
+- Original: https://github.com/yangzai/unit1-ca
+- Preserved baseline: `87bee5fed6e44cf87fd91a05de42a6817ae81002`; [provenance](docs/legacy/BASELINE.md).
 
-## Original system
+## Current status and evidence boundary
 
-The legacy project is the **University Souvenir Store Application**, a Java Swing/AWT desktop application for store staff. After login, seven tabs provide checkout, category/member/product creation, inventory replenishment, discounts and reports.
+This README describes the **local working tree**, including uncommitted assistant-assisted integration changes. Committed `main` is `296ef61`; both teammate PRs are merged, but later local work is not published by this session. Do not assume GitHub contains these local changes.
 
-The original source uses comma-delimited text files, in-memory collections and Swing table models. Receipt output is a dialog plus console text. Legacy behavior is documented from source inspection. Compilation and focused tests of the reengineered working copy have succeeded; full desktop operation and application equivalence remain unverified.
-
-Read the [system overview](docs/legacy/system-overview.md) and [functional documentation](docs/legacy/functional-documentation.md) for actual workflows and known defects. [Setup and execution](docs/legacy/setup-and-execution.md) explains the original environment and why the preserved checkout is not a prepared runtime.
-
-## Objectives and current progress
-
-Our objectives are to understand the existing system, preserve accepted functionality, clarify documentation, identify risks and restructure implementation/data through reviewable steps. Initial responsibility separations are implemented in `reengineered/`; relational persistence and the application/service layer remain pending.
-
-| Reengineering phase | Current progress |
+| Required phase | Actual evidence and remaining work |
 |---|---|
-| 1. Inventory Analysis | Completed and published in `d13f8c1`: five documents cover assets, dependencies, risks and priorities. |
-| 2. Document Restructuring | Completed and published in `3875c48`: root README and four legacy guides. |
-| 3. Reverse Engineering | Completed and published in `52a705e`: architecture, workflows, business rules, data reconstruction and refactoring opportunities. |
-| 4. Code Restructuring | Nawal's scoped work completed and published in `460f737`: inventory presentation, startup composition and transaction-report binding refactorings, with focused tests. Broader service/persistence restructuring remains pending. |
-| 5. Data Restructuring | Handover contracts and proposed persistence architecture documented and published in `297322f`. Database schema, migrations and repository implementations remain pending. |
-| 6. Forward Engineering | Pending shared implementation and integration. |
+| 1. Inventory analysis | Asset/dependency classification, findings and risk register in `docs/inventory/`; foundation commit `d13f8c1`. |
+| 2. Document restructuring | Legacy guides and documentation navigation; `3875c48`, updated locally for current implementation. |
+| 3. Reverse engineering | Legacy architecture, workflows, business rules and data reconstruction; `52a705e`. Findings are source-derived, not a full runtime equivalence proof. |
+| 4. Code restructuring | Presentation extractions `460f737`; business contracts/preparation `8a08bf8`, `7d22049`, `9a3f967`; persistence boundaries `91acb21`. Later service/UI integration is local. See individual evidence below. |
+| 5. Data restructuring | PostgreSQL V1?V4, seven repository families and importer exist. Local importer adds CLI, reconciliation, allocation seeding and opening movements. Real migration/import reconciliation remains unverified. |
+| 6. Forward engineering | Default database composition, atomic checkout, staff login/provisioning and service-bound Swing workflows are implemented locally. Live PostgreSQL and full desktop demonstration remain unverified. |
 
-`legacy/` preserves the original application. `reengineered/` contains a working source copy with the three implemented refactorings, seven new production types, a test harness and a PowerShell test script. It still uses the legacy file-backed managers and retains known business/persistence defects; it is not a completed reengineered POS. Original tests remain in `legacy/test/`; root `tests/` is reserved for future project-level tests.
+**Not a claim of completed final evaluation:** database rehearsal, full GUI acceptance, complete legacy equivalence, final signed contribution table and submitted slides still require team verification/completion.
 
-## Validation evidence and focused test command
+## Architecture and workflows
 
-The [refactoring evidence](docs/refactoring/refactoring-evidence.md) records successful Java 8-target compilation of 48 Java files and **21 focused test scenario groups passed, zero failed**: nine inventory, five composition and seven report-binding scenarios. The independent audit also reproduced this result using Temurin JDK `25.0.5.1`.
+Normal mode follows `StoreApplication ? StoreContext.database ? StoreFeatures / DatabaseStoreBinding ? StoreService / PostgresStoreService ? repository interfaces + UnitOfWork ? JDBC repositories ? PostgreSQL`. `CheckoutService.prepare` and `StoreCheckoutPolicy` supply validation/calculation. Legacy file managers are selected only with explicit `--legacy`.
 
-From the repository root in PowerShell, with `java` and `javac` on PATH and a JDK supporting `--release`:
+The [architecture reconstruction and comparison](docs/reverse-engineering/architecture-reconstruction.md) and [current team/integration guide](docs/handover/team-integration-guide.md) explain the layers, dependencies and limitations. Java/Swing were retained to reuse the original UI; JDBC repository boundaries make persistence explicit; PostgreSQL provides relational constraints and database transactions. This is a modular modernization, not a claim that all legacy model classes are Swing-independent.
+
+Implemented workflows: category/product/member/discount creation and listing; immediate inventory replenishment; public/member checkout; committed receipts; persisted transaction-line reporting with date filters. Product edit/delete, member profile editing, historical receipt reprint, supplier-order processing and revenue/profit analytics are not implemented. They are not claimed as preserved legacy features.
+
+## Setup and commands
+
+Use PowerShell at the repository root and a JDK supporting `--release 8` (verified with Temurin `25.0.5.1`). Source targets Java 8; actual Java 8 VM execution is unverified. Runtime JARs in `reengineered/lib/` are included by the scripts: PostgreSQL JDBC and Bouncy Castle for the existing Argon2id credential schema. No new build system is required.
+
+**Manual setup:** install/start PostgreSQL separately, create the intended disposable rehearsal database and role, and put `psql.exe` on PATH. Configure these environment variables securely; none is hardcoded or defaulted:
+
+| Variable | Meaning |
+|---|---|
+| `REPOS_DB_URL` | JDBC URL such as `jdbc:postgresql://localhost:5432/<your-database>` |
+| `REPOS_DB_USER` | Database role |
+| `REPOS_DB_PASSWORD` | Database password; never commit or print it |
 
 ```powershell
-& ./reengineered/scripts/test.ps1
+# Database mode: no silent fallback to files.
+.\reengineered\scripts\migrate.ps1
+.\reengineered\scripts\migrate.ps1
+.\reengineered\scripts\run.ps1 -ImportDirectory .\legacy\data-sample
+.\reengineered\scripts\run.ps1 -ImportDirectory .\legacy\data-sample
+.\reengineered\scripts\run.ps1 -ProvisionStaff your-test-login
+.\reengineered\scripts\run.ps1
+
+# Explicit comparison mode only; requires prepared writable working-directory data/.
+.\reengineered\scripts\run.ps1 -Legacy
+
+# Headless verification using temporary synthetic data; does not require PostgreSQL.
+.\reengineered\scripts\test.ps1
 ```
 
-The [test script](reengineered/scripts/test.ps1) compiles with `javac --release 8 -encoding UTF-8` and runs the dependency-free harness headlessly. Build output and synthetic fixtures use temporary directories and are cleaned afterward; no prepared live data folder is required for these tests.
+Provisioning requires an interactive terminal and prompts for a new password. Application staff login is distinct from the database role. Importing never provisions plaintext legacy credentials. Do not write runtime/test data under `legacy/`. See [migration, mapping, reconciliation and read-only verification SQL](docs/handover/legacy-import-and-reporting.md). Existing databases are not reset or overwritten.
 
-This verifies the Java 8 language/API target, **not execution on a Java 8 VM**. Full end-to-end GUI workflows, complete application equivalence, the original JUnit suite, database integration and failure recovery have not been validated. The current working copy has no prepared live runtime data directory or new packaged application; see [legacy setup and execution](docs/legacy/setup-and-execution.md) for the original environment and data requirements.
+## Verification and limitations
 
-## Team contributions and ownership
+Last recorded execution: **79 Java files compiled with `--release 8`; 88 tests passed, zero failed** (36 original focused tests, 25 composition/binding tests, 27 workflow tests). The documentation-only pass reruns this command once at completion; report its actual output separately if it differs.
 
-| Team member | Contribution / assigned responsibility |
-|---|---|
-| Nawal | Completed legacy analysis, architecture/documentation foundation, reverse engineering, initial code refactoring and integration contracts. |
-| Iman | Owns business logic, application and service-layer implementation; these target implementations remain pending. |
-| Hamna | Owns the relational data model, migrations and persistence/repository implementation; these target implementations remain pending. |
-| Shared | Final integration, regression testing and forward engineering. |
+The suites use synthetic files, real headless Swing callbacks, the actual service/policy and UnitOfWork, and controlled JDBC/repository doubles. They cover calculations, validation, duplicate lines, forced rollback, receipt replay/conflicting commands, import reconciliation and calendar-date reporting. **No live PostgreSQL integration test has passed or been claimed.** Test-double rollback does not establish PostgreSQL SQL, locking, migration repeatability or durability.
 
-Each teammate should work on their own feature branch and submit a **Pull Request to `main`** after completing and validating their assigned work. Coordinate interface and behavior decisions using the [team integration guide](docs/handover/team-integration-guide.md) and [data persistence contract](docs/handover/data-persistence-contract.md) before integrating service and database changes. These documents describe proposed contracts, not existing Java repository interfaces.
+All three database variables were unset in the latest environment check. Live provisioning/login, import SQL, server-side rollback, concurrent retries, application restart persistence and a complete graphical demonstration remain unverified. Further limits: synchronous database calls on Swing's event thread; integer barcode entry and receipt ID limits; unknown imported loyalty/first-purchase state needs reconciliation; vendor identity is constrained by unique names; unresolved command IDs are not automatically recovered after process termination. Original JUnit tests and complete behavioral equivalence were not verified.
 
-## Repository structure
+## Team ownership and authorship
 
-```text
-RePOS/
-├── legacy/                    # Complete, preserved original baseline
-├── reengineered/              # Working source copy with implemented refactorings
-│   ├── src/main/java/         # Application sources and extracted responsibilities
-│   ├── src/test/java/         # Focused refactoring test harness
-│   └── scripts/test.ps1       # Temporary-output compile/headless test runner
-├── docs/
-│   ├── inventory/             # Phase 1 asset, dependency and risk analysis
-│   ├── legacy/                # Provenance and restructured original-system guides
-│   ├── reverse-engineering/   # Reconstructed architecture, workflows, rules and data
-│   ├── architecture/          # Reserved for later design decisions
-│   ├── refactoring/           # Selected refactorings, evidence and validation limits
-│   ├── testing/               # Reserved for later verification evidence
-│   └── handover/              # Proposed persistence and team integration contracts
-├── tests/                     # Reserved for future project-level tests
-└── README.md
-```
+| Member | Agreed responsibility | Git-supported contribution |
+|---|---|---|
+| Nawal | Presentation layer | `460f737`: inventory model/listener extraction, startup composition, report binding; earlier inventory/legacy/reverse-engineering documentation commits. |
+| Iman | Business logic layer | `8a08bf8`, `7d22049`, `9a3f967`: command/result and policy contracts, checkout preparation, payment/aggregate-stock validation and tests. |
+| Hamna | Data persistence layer | `91acb21`: repository contracts/JDBC adapters, UnitOfWork, V1?V4, importer foundation, connection configuration and migration runner. |
 
-**Keep `legacy/` untouched:** its source, tests, configuration, sample data, documentation and bundled tools are the comparison baseline. Do not build, create live data or run fixture-writing tests inside it. Any later runtime investigation should use a separately prepared disposable copy.
+Local production policy, default database wiring, secure login integration, atomic checkout orchestration and subsequent fixes are **uncommitted assistant-assisted work**, not proof of individual student authorship. Responsibilities are not signatures or evidence of personal implementation. See [three restructuring entries per member, exact classes and limits](docs/refactoring/refactoring-evidence.md), and [contribution/sign-off requirements and presentation outline](docs/handover/team-integration-guide.md). Each member must understand and explain their actual contribution; no signature has been fabricated.
 
-## Documentation guide
+## Documentation map
 
-| Start here | Purpose |
-|---|---|
-| [System overview](docs/legacy/system-overview.md) | Users, seven tabs, modules and startup/workflow map. |
-| [Setup and execution](docs/legacy/setup-and-execution.md) | Java/build/test requirements, historical commands, data layout and execution limits. |
-| [Functional documentation](docs/legacy/functional-documentation.md) | Source-observed operations, rules, persistence effects and defect boundaries. |
-| [Documentation gaps](docs/legacy/documentation-gaps.md) | Missing, outdated, contradictory and unverified information. |
-| [Asset inventory](docs/inventory/asset-inventory.md) | All 90 original files and proposed reuse classifications. |
-| [Inventory summary](docs/inventory/inventory-summary.md) | Calculated totals and major reuse/modification findings. |
-| [Inventory findings](docs/inventory/inventory-findings.md) | Source-backed issues and investigation priorities. |
-| [Dependency map](docs/inventory/dependency-map.md) | Existing relationships, cycles and proposed target separation. |
-| [Reengineering priorities](docs/inventory/reengineering-priorities.md) | Risk register, preservation decisions, ownership and suggested execution gates. |
-| [Architecture reconstruction](docs/reverse-engineering/architecture-reconstruction.md) | Original startup, responsibilities, dependencies and architectural diagrams. |
-| [Workflow reconstruction](docs/reverse-engineering/workflow-reconstruction.md) | Source traces for nine workflow groups and existing test gaps. |
-| [Business rules](docs/reverse-engineering/business-rules.md) | Observed formulas, eligibility, loyalty and unresolved behavior. |
-| [Data reconstruction](docs/reverse-engineering/data-reconstruction.md) | Original file formats, relationships, integrity risks and proposed relational model. |
-| [Refactoring opportunities](docs/reverse-engineering/refactoring-opportunities.md) | Proposed improvements, risks and accountable owners. |
-| [Selected refactorings](docs/refactoring/selected-refactorings.md) | Nawal's three scoped implementation choices and justification. |
-| [Refactoring evidence](docs/refactoring/refactoring-evidence.md) | Before/after responsibilities, tests, results and limitations. |
-| [Data persistence contract](docs/handover/data-persistence-contract.md) | Proposed repository operations, transaction guarantees, migration requirements and open decisions. |
-| [Team integration guide](docs/handover/team-integration-guide.md) | Proposed dependency flow, compatibility work and ownership handovers. |
+- [Legacy overview](docs/legacy/system-overview.md), [setup](docs/legacy/setup-and-execution.md), [functionality](docs/legacy/functional-documentation.md).
+- [Inventory](docs/inventory/asset-inventory.md), [findings](docs/inventory/inventory-findings.md), [current risks and gates](docs/inventory/reengineering-priorities.md).
+- [Architecture comparison](docs/reverse-engineering/architecture-reconstruction.md), [business rules](docs/reverse-engineering/business-rules.md), [data reconstruction and current ER model](docs/reverse-engineering/data-reconstruction.md).
+- [Refactoring selection](docs/refactoring/selected-refactorings.md), [individual evidence and test boundaries](docs/refactoring/refactoring-evidence.md).
+- [Database decisions](docs/handover/persistence-implementation-decisions.md), [persistence contract](docs/handover/data-persistence-contract.md), [import/reporting](docs/handover/legacy-import-and-reporting.md), [application integration](docs/handover/postgresql-application-integration.md), [team/presentation guide](docs/handover/team-integration-guide.md).
 
-Original material is retained in [legacy/README.md](legacy/README.md) and [the original Word report](legacy/submission/docs/report.doc). The report's contents remain unverified and have not been rewritten. The new guides explain inspected evidence; they do not replace unknown original requirements with assumptions.
+`legacy/` is the preserved comparison baseline; `reengineered/` contains source, tests, scripts, migrations and runtime libraries. `docs/` retains the phase evidence. Preserve original assets and keep current evidence distinct from historical snapshots.

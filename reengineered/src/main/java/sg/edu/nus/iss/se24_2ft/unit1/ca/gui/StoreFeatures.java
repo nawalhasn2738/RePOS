@@ -24,6 +24,11 @@ public final class StoreFeatures implements AutoCloseable {
 
     public StoreFeatures(StoreContext context) {
         Objects.requireNonNull(context, "context");
+        if (context.isDatabase()) {
+            productTables = null;
+            new DatabaseStoreBinding(context.service(), panels);
+            return;
+        }
         CategoryManager categoryManager = context.categories();
         ProductManager productManager = context.products();
         MemberManager memberManager = context.members();
@@ -86,5 +91,5 @@ public final class StoreFeatures implements AutoCloseable {
     }
 
     public Map<String, FeaturePanel> panels() { return Collections.unmodifiableMap(panels); }
-    @Override public void close() { productTables.close(); }
+    @Override public void close() { if (productTables != null) productTables.close(); }
 }

@@ -96,7 +96,13 @@ public abstract class LoginPanel extends JDialog {
         login.setPreferredSize(new Dimension(200,35));
         getRootPane().setDefaultButton(login);
         login.addActionListener(e ->{
-            if (login(username.getText(), password.getText())) {
+            boolean accepted;
+            try { accepted = login(username.getText(), password.getText()); }
+            catch (RuntimeException failure) {
+                JOptionPane.showMessageDialog(this, failure.getMessage(), "Login unavailable", JOptionPane.ERROR_MESSAGE);
+                return;
+            }
+            if (accepted) {
                 success = true;
                 dispose();
                 return;

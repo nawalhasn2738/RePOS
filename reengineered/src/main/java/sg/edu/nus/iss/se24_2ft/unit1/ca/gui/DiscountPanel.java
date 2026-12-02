@@ -210,7 +210,8 @@ public class DiscountPanel extends FeaturePanel {
 
             Discount discount = new Discount(code, description, start, period, percent, isMemberOnly);
 
-            discountPanelListenerList.forEach(l -> l.addDiscountRequested(discount));
+            try { discountPanelListenerList.forEach(l -> l.addDiscountRequested(discount)); }
+            catch (IllegalArgumentException failure) { showSaveError(failure.getMessage()); }
         });
         panel.add(addBtn, c);
 
@@ -227,5 +228,9 @@ public class DiscountPanel extends FeaturePanel {
         });
         panel.add(resetBtn, c);
         return panel;
+    }
+
+    protected void showSaveError(String message) {
+        JOptionPane.showMessageDialog(this, message, "Discount save failed", JOptionPane.ERROR_MESSAGE);
     }
 }

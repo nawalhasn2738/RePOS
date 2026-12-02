@@ -195,3 +195,40 @@ erDiagram
 - Approve monetary precision, dates, first-purchase state, credentials and valid-input rules. A proposed schema cannot settle those requirements itself.
 - Decide source versus target line aggregation and delete/update retention rules; no new operational CRUD or cashier link is assumed.
 - No migration or relational implementation is claimed complete. Hamna owns data/persistence/integration quality, with Iman supplying business contracts and Shared validating equivalence.
+
+
+## Implemented relational model ? 2 December 2026
+
+The earlier legacy reconstruction/proposals remain baseline evidence. Current schema authority is `reengineered/src/main/resources/db/migration/`: V1 initial schema; V2 category-specific product allocator; V3 discount version; V4 historical sale-line snapshots/import provenance. `migrate.ps1` locally bootstraps `schema_migrations` and records checksums; no versioned SQL migration was rewritten by the integration work.
+
+```mermaid
+erDiagram
+    categories ||--o{ products : contains
+    categories ||--o| category_product_sequences : allocates
+    categories ||--o{ vendor_categories : links
+    vendors ||--o{ vendor_categories : supplies
+    members o|--o{ sales : identifies_member_sale
+    discounts o|--o{ sales : applied_definition
+    sales ||--o{ sale_lines : contains
+    products ||--o{ sale_lines : references
+    members ||--o{ loyalty_movements : owns
+    sales o|--o{ loyalty_movements : explains
+    sales ||--o| legacy_sale_imports : provenance
+    sale_lines ||--o| legacy_sale_import_lines : provenance
+```
+
+The diagram describes foreign-key relationships. Services require nonempty new sales; SQL alone does not require a header to have lines. PUBLIC sales have no member FK. Composite `(sale_id, member_id)` linkage keeps loyalty movements associated with the correct member sale. Staff credentials, command receipts and migration history are separate infrastructure tables, not invented sale-cashier relationships.
+
+| Tables / keys | Mapping and integrity |
+|---|---|
+| categories(category_id), products(product_id), category_product_sequences(category_id) | Preserve textual logical IDs/barcodes; product/category FK, unique barcode, nonnegative stock/price/threshold/order quantity, versioned stock changes. Allocation high-water is seeded above imported suffixes. |
+| members(member_id), loyalty_movements(movement_id) | Known nullable balance/status and separate nullable first-purchase eligibility; source -1 stays unknown. Known openings produce provenance-bearing MIGRATION_OPENING without sale ID; no historical sale replay. |
+| discounts(discount_code) | Dates/period, member-only flag, bounded percentage and version. Unsupported source values are reported rather than coerced silently. |
+| sales(sale_id), sale_lines(sale_id,line_number) | Normal sales store UTC timestamp, totals/payment/discount/redemption/earning plus product snapshots. Historical rows keep DATE precision and unknown financial values NULL. Positive line quantity and product FK. |
+| vendors(vendor_id), vendor_categories(vendor_id,category_id) | Preserve category associations; schema uses unique vendor name. Ambiguous same-name vendors need manual resolution, not invented identifiers. |
+| legacy_sale_imports, legacy_sale_import_lines | Preserve source sale ID/group key, target sale mapping, source line key/order. Changed existing content is a conflict. |
+| staff_credentials, command_receipts, schema_migrations | Argon2id salted verifier/parameters; UUID/fingerprint/JSON committed receipts; version/description/checksum history. Imported plaintext passwords are excluded. |
+
+The [import/reporting guide](../handover/legacy-import-and-reporting.md) contains exact setup/import/replay commands, source-count reconciliation and read-only SQL. The CLI imports categories before product/vendor references and members before member sales. A transaction advisory lock serializes imports; any mapping/conflict error rolls back the batch. Exact-file replay returns the original command receipt. Source files remain immutable evidence; the implementation does not add a complete raw-row archive table. Import summaries distinguish attempted counts after rollback from committed results.
+
+Live PostgreSQL setup, migration repeatability, constraints, import SQL, reconciliation of the actual sample data, rollback under server failure and restart persistence remain **unverified**. The source-level ER model and controlled tests do not prove these operations succeeded on a database. Full equivalence of imported legacy data must be checked by keys, line order, balances and flags as well as counts.

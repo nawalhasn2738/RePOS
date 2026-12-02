@@ -1,6 +1,6 @@
 # Checkout Business Logic — Implementation Evidence
 
-**Owner:** Iman  
+**Agreed layer owner:** Iman; committed preparation evidence: `8a08bf8`, `7d22049`, `9a3f967`
 **Area:** Application/service layer  
 **Implementation:** `reengineered/src/main/java/sg/edu/nus/iss/se24_2ft/unit1/ca/service/`
 
@@ -32,6 +32,6 @@ Checkout coverage includes valid command construction, invalid public/member com
 
 ## Ownership and integration boundary
 
-This service prepares checkout intent only. It does not persist a sale, reserve or deduct stock, or mutate loyalty balances. Durable sale, stock and loyalty changes remain the responsibility of the persistence Unit of Work and its owner.
+The class `CheckoutService` still prepares checkout intent only. Current local `PostgresStoreService.checkout()` calls it with `StoreCheckoutPolicy`, then coordinates stock, sale/lines/payment, loyalty and command receipt within one `UnitOfWork.write()`. This durable operation exists locally; it is not evidence that Iman authored it. These later integration changes are uncommitted assistant-assisted work.
 
-Monetary precision/rounding and loyalty earning/redemption rules remain subject to the team's shared decisions (D1 and D4). The test policy is a test fixture, not the approved production policy.
+The original TestCheckoutPolicy remains a test fixture. Production StoreCheckoutPolicy now uses recovered active rules and D1's documented BigDecimal/HALF_UP decision: maximum eligible discount, $5 per point and floor(pre-discount subtotal / $10). D4's unknown imported balances/first-purchase state remain explicit rather than invented. See [current refactoring/test evidence](../refactoring/refactoring-evidence.md). No real PostgreSQL integration result or full GUI acceptance is claimed.

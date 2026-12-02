@@ -1,6 +1,6 @@
 # Task 4.1: selected refactorings
 
-Selection recorded before implementation, 2026-11-25. Owner: Nawal. The reengineered directory initially contains only .gitkeep. Existing Phase 1–3 documents and every legacy asset remain unchanged.
+Selection recorded before implementation, 2026-11-25. Owner: Nawal. At selection time the reengineered directory contained only .gitkeep. This is a historical selection record; current individual evidence is in [refactoring evidence](refactoring-evidence.md). Existing Phase 1–3 documents and every legacy asset remain unchanged.
 
 ## RF-1: inventory presentation boundary
 

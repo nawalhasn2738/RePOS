@@ -217,7 +217,9 @@ No general delete/rename API is included. Foreign keys should prevent orphan his
 
 ## 6. Migration, rollback and reconciliation contract
 
-Hamna owns migration/adapters/data quality. The contract describes later tools; none is created here.
+Hamna owns migration/adapters/data quality. This section records the original contract;
+the implemented runner and current limitations are described in
+[legacy import and reporting](legacy-import-and-reporting.md).
 
 1. Hash/snapshot all original source data and import from immutable files into an isolated target, with a unique import-run ID. Never create live data or modify files under legacy.
 2. Preserve every raw row and SourceRecordKey; parse positions/formats from [data reconstruction](../reverse-engineering/data-reconstruction.md), not the flawed TransactionManager loader as an oracle.
